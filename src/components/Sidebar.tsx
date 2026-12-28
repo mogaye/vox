@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  ExternalLink,
   Feather,
   FolderOpen,
   Globe2,
@@ -26,8 +27,8 @@ import {
 } from 'lucide-react';
 import type { AppPage, Playlist, ScanProgress } from '../types/audio';
 import type { VoxUser } from '../types/vox';
+import { getVoxClient } from '../api/client';
 import { getArtworkUrl, getVoxMediaUrl } from '../utils/format';
-import { VoxLogo } from './VoxGraphics';
 
 interface SidebarProps {
   activePage: AppPage;
@@ -38,6 +39,8 @@ interface SidebarProps {
   onOpenComposer: () => void;
   onOpenAuth: () => void;
   currentUser: VoxUser | null;
+  suggestedUsers?: VoxUser[];
+  webUrl?: string | null;
   unreadNotifications: number;
   unreadMessages: number;
   playlists: Playlist[];
@@ -60,6 +63,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenComposer,
   onOpenAuth,
   currentUser,
+  suggestedUsers = [],
+  webUrl = null,
   unreadNotifications,
   unreadMessages,
   playlists,
@@ -86,117 +91,149 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [localExpanded, setLocalExpanded] = useState<boolean>(isLocalPage);
 
-  const socialNav: { id: AppPage; label: string; icon: React.ReactNode; badge?: number; adminOnly?: boolean }[] = [
-    { id: 'vox_feed', label: 'Fil VOX', icon: <Globe2 size={17} /> },
-    { id: 'vox_discover', label: 'Découvrir', icon: <Compass size={17} /> },
+  const socialNav: { id: AppPage; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'vox_feed', label: 'Fil d’actualité', icon: <Globe2 size={17} /> },
     {
       id: 'vox_messages',
       label: 'Messages',
       icon: <MessageCircle size={17} />,
       badge: unreadMessages > 0 ? unreadMessages : undefined,
     },
+    { id: 'vox_discover', label: 'Découvrir', icon: <Compass size={17} /> },
     {
       id: 'vox_notifications',
       label: 'Notifications',
       icon: <Bell size={17} />,
       badge: unreadNotifications > 0 ? unreadNotifications : undefined,
     },
-    { id: 'vox_collections', label: 'Favoris & Collections', icon: <Bookmark size={17} /> },
-    { id: 'vox_profile', label: 'Mon Profil', icon: <User size={17} /> },
+    { id: 'vox_collections', label: 'Favoris', icon: <Bookmark size={17} /> },
+    { id: 'vox_profile', label: 'Profil', icon: <User size={17} /> },
     ...(currentUser?.role === 'admin'
-      ? [{ id: 'vox_admin' as AppPage, label: 'Administration', icon: <Shield size={17} color="#20D9FF" /> }]
+      ? [{ id: 'vox_admin' as AppPage, label: 'Administration', icon: <Shield size={17} /> }]
       : []),
   ];
 
   const localNav: { id: AppPage; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'home', label: 'Accueil audio', icon: <Home size={16} /> },
-    { id: 'all', label: 'Tous les audios', icon: <Music2 size={16} />, badge: totalTracks || undefined },
-    { id: 'playlists', label: 'Playlists', icon: <ListMusic size={16} /> },
+    { id: 'home', label: 'Accueil audio', icon: <Home size={15} /> },
+    { id: 'all', label: 'Tous les audios', icon: <Music2 size={15} />, badge: totalTracks || undefined },
+    { id: 'playlists', label: 'Playlists', icon: <ListMusic size={15} /> },
     {
       id: 'categories',
       label: 'Catégories',
-      icon: <Layers size={16} />,
+      icon: <Layers size={15} />,
       badge: unclassifiedCount > 0 ? unclassifiedCount : undefined,
     },
-    { id: 'favorites', label: 'Favoris locaux', icon: <Heart size={16} />, badge: favoritesCount || undefined },
-    { id: 'recent', label: 'Récemment écoutés', icon: <Clock size={16} /> },
-    { id: 'history', label: 'Historique', icon: <History size={16} /> },
+    { id: 'favorites', label: 'Favoris locaux', icon: <Heart size={15} />, badge: favoritesCount || undefined },
+    { id: 'recent', label: 'Récemment écoutés', icon: <Clock size={15} /> },
+    { id: 'history', label: 'Historique', icon: <History size={15} /> },
     {
       id: 'transcriptions',
       label: 'Transcriptions',
-      icon: <Mic size={16} />,
+      icon: <Mic size={15} />,
       badge: transcriptionsCount || undefined,
     },
-    { id: 'folders', label: 'Dossiers locaux', icon: <FolderOpen size={16} /> },
-    { id: 'storage', label: 'Stockage local', icon: <HardDrive size={16} /> },
+    { id: 'folders', label: 'Dossiers locaux', icon: <FolderOpen size={15} /> },
+    { id: 'storage', label: 'Stockage local', icon: <HardDrive size={15} /> },
   ];
 
   const isScanning = scanProgress.status === 'scanning';
   const quickPlaylists = playlists.filter((p) => p.trackCount > 0).slice(0, 6);
+  const promoAvatars = suggestedUsers.filter((u) => u.id !== currentUser?.id).slice(0, 2);
 
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-      <div
-        className="brand-header"
-        style={{ justifyContent: collapsed ? 'center' : 'space-between', width: '100%' }}
-      >
+      {/* En-tête profil façon maquette : badge artistique + avatar superposé centrés */}
+      {!collapsed ? (
         <div
-          style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-          onClick={() => (collapsed ? onToggleCollapse() : onNavigate('vox_feed'))}
-          title="VOX — Your Voice. Your World."
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            padding: '6px 6px 10px',
+            position: 'relative',
+          }}
         >
-          <VoxLogo size={36} showText={false} />
-          {!collapsed && (
-            <div className="nav-hide-tablet">
-              <div className="brand-title" style={{ letterSpacing: '0.06em' }}>
-                VOX
-              </div>
-              <div className="brand-sub">Your Voice. Your World.</div>
-            </div>
-          )}
-        </div>
-        {!collapsed && (
           <button
+            type="button"
             className="btn btn-icon btn-ghost"
             onClick={onToggleCollapse}
             title="Réduire la barre latérale"
-            style={{ padding: 5 }}
+            style={{ position: 'absolute', right: 0, top: 0, padding: 5 }}
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={15} />
           </button>
-        )}
-      </div>
 
-      {collapsed && (
+          <div
+            onClick={currentUser ? () => onNavigate('vox_profile') : onOpenAuth}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', marginBottom: 8 }}
+            title={currentUser ? `Ouvrir le profil @${currentUser.handle}` : 'Connexion / Créer un compte'}
+          >
+            {/* Disque créatif pastel VOX à gauche */}
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #DBEAFE 0%, #F3E8FF 50%, #FDE68A 100%)',
+                display: 'grid',
+                placeItems: 'center',
+                marginRight: -12,
+                boxShadow: '0 6px 16px rgba(99, 102, 241, 0.14)',
+                fontWeight: 900,
+                fontSize: 13,
+                color: '#315BFF',
+                letterSpacing: '0.04em',
+              }}
+            >
+              VOX
+            </div>
+            {/* Avatar utilisateur superposé à droite */}
+            <div
+              className="vox-avatar"
+              style={{
+                width: 50,
+                height: 50,
+                fontSize: 17,
+                border: '3px solid var(--vox-charcoal)',
+                boxShadow: '0 8px 20px rgba(15, 23, 42, 0.14)',
+              }}
+            >
+              {currentUser?.avatarPath ? (
+                <img src={getVoxMediaUrl(currentUser.avatarPath) ?? ''} alt="" className="vox-natural-media" />
+              ) : currentUser ? (
+                <span>{currentUser.displayName.slice(0, 1).toUpperCase()}</span>
+              ) : (
+                <User size={20} />
+              )}
+            </div>
+          </div>
+
+          <div
+            className="nav-hide-tablet"
+            onClick={currentUser ? () => onNavigate('vox_profile') : onOpenAuth}
+            style={{ textAlign: 'center', cursor: 'pointer' }}
+          >
+            <div style={{ fontWeight: 800, fontSize: 14.5, lineHeight: 1.2 }}>
+              {currentUser ? currentUser.displayName : 'VOX Social'}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+              {currentUser ? `@${currentUser.handle}` : 'Connexion / Inscription'}
+            </div>
+          </div>
+        </div>
+      ) : (
         <button
+          type="button"
           className="btn btn-icon btn-ghost"
           onClick={onToggleCollapse}
-          title="Développer la barre latérale"
+          title="Développer le menu"
           style={{ padding: 6 }}
         >
           <ChevronRight size={16} />
         </button>
       )}
 
-      <button
-        type="button"
-        className="btn btn-primary"
-        data-testid="sidebar-publish-btn"
-        onClick={onOpenComposer}
-        style={{
-          width: '100%',
-          justifyContent: 'center',
-          padding: collapsed ? '10px 8px' : '11px 14px',
-          marginBottom: 4,
-          fontWeight: 700,
-        }}
-        title="Publier sur VOX"
-      >
-        <Feather size={16} />
-        {!collapsed && <span className="nav-hide-tablet">Publier sur VOX</span>}
-      </button>
-
-      {!collapsed && <div className="nav-section-label nav-hide-tablet">Réseau social</div>}
+      {/* Navigation principale */}
       <nav className="nav-list" style={{ width: '100%' }}>
         {socialNav.map((item) => (
           <button
@@ -212,11 +249,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         ))}
 
-        {/* Section secondaire dédiée aux fichiers audio locaux de l'appareil */}
-        <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+        <button
+          data-testid="nav-settings"
+          className={`nav-item ${activePage === 'settings' ? 'active' : ''}`}
+          onClick={() => onNavigate('settings')}
+          title="Paramètres"
+        >
+          <Settings size={17} />
+          {!collapsed && <span className="nav-hide-tablet">Paramètres</span>}
+        </button>
+
+        {/* Bouton secondaire Mon Audio Local */}
+        <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
           <button
             type="button"
-            className="nav-item"
+            className={`nav-item ${isLocalPage ? 'active' : ''}`}
             data-testid="nav-local-audio-toggle"
             onClick={() => {
               if (collapsed) {
@@ -226,11 +273,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }
             }}
             title="Audio personnel stocké sur l’appareil"
-            style={{ justifyContent: 'space-between', color: isLocalPage ? '#20D9FF' : 'var(--text-secondary)' }}
+            style={{ justifyContent: 'space-between' }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <Music2 size={16} color={isLocalPage ? '#20D9FF' : '#a78bfa'} />
-              {!collapsed && <span className="nav-hide-tablet" style={{ fontSize: 12.5, fontWeight: 700 }}>Mon Audio Local</span>}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Music2 size={16} />
+              {!collapsed && <span className="nav-hide-tablet" style={{ fontSize: 13 }}>Mon Audio Local</span>}
             </span>
             {!collapsed && (
               <span className="nav-hide-tablet" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -270,7 +317,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {art ? (
                           <img src={art} alt={pl.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         ) : (
-                          <ListMusic size={14} color="#a78bfa" />
+                          <ListMusic size={14} color="#315BFF" />
                         )}
                       </button>
                     );
@@ -282,13 +329,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 style={{
                   marginTop: 6,
                   padding: '8px 10px',
-                  borderRadius: 10,
-                  background: 'rgba(255,255,255,0.03)',
+                  borderRadius: 12,
+                  background: 'rgba(133, 43, 255, 0.06)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600 }}>
-                  <Activity size={12} color={isScanning ? '#20D9FF' : '#852BFF'} />
+                  <Activity size={12} color={isScanning ? '#315BFF' : '#852BFF'} />
                   <span>
                     {isScanning
                       ? `${scanProgress.analyzedCount}/${scanProgress.detectedCount} analysés`
@@ -321,48 +368,92 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </nav>
 
-      <div className="sidebar-footer">
+      {/* Carte basse façon maquette : Publier + Accès Web / Mobile VOX */}
+      <div className="sidebar-footer" style={{ borderTop: 'none', paddingTop: 4 }}>
         <button
-          data-testid="nav-settings"
-          className={`nav-item ${activePage === 'settings' ? 'active' : ''}`}
-          onClick={() => onNavigate('settings')}
-          title={collapsed ? 'Paramètres' : undefined}
+          type="button"
+          className="btn btn-primary"
+          data-testid="sidebar-publish-btn"
+          onClick={onOpenComposer}
+          style={{ width: '100%', justifyContent: 'center', padding: '10px 12px', fontWeight: 700 }}
+          title="Publier sur VOX"
         >
-          <Settings size={17} />
-          {!collapsed && <span>Paramètres</span>}
+          <Feather size={15} />
+          {!collapsed && <span className="nav-hide-tablet">Publier sur VOX</span>}
         </button>
 
         {!collapsed && (
           <div
-            onClick={currentUser ? () => onNavigate('vox_profile') : onOpenAuth}
+            className="nav-hide-tablet"
+            onClick={() => (webUrl ? getVoxClient().voxOpenExternalUrl(webUrl) : onNavigate('settings'))}
             style={{
               marginTop: 6,
-              padding: '9px 10px',
-              borderRadius: 12,
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid var(--border-subtle)',
+              padding: '14px 12px',
+              borderRadius: 18,
+              border: '1.5px dashed var(--border-subtle)',
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              gap: 9,
+              gap: 6,
               cursor: 'pointer',
+              position: 'relative',
+              textAlign: 'center',
             }}
+            title={webUrl ? `Ouvrir la version Web sur ${webUrl}` : 'Accéder aux réglages Web & Mobile'}
           >
-            <div className="vox-avatar" style={{ width: 32, height: 32, fontSize: 12 }}>
-              {currentUser?.avatarPath ? (
-                <img src={getVoxMediaUrl(currentUser.avatarPath) ?? ''} alt="" className="vox-natural-media" />
-              ) : currentUser ? (
-                <span>{currentUser.displayName.slice(0, 1).toUpperCase()}</span>
-              ) : (
-                <User size={15} />
+            <div style={{ position: 'relative', width: 46, height: 46 }}>
+              <div
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 14,
+                  background: 'linear-gradient(135deg, #852BFF, #315BFF 55%, #20D9FF)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: '#fff',
+                  fontWeight: 900,
+                  fontSize: 13,
+                  boxShadow: '0 8px 20px rgba(49, 91, 255, 0.28)',
+                }}
+              >
+                VOX
+              </div>
+              {promoAvatars[0]?.avatarPath && (
+                <img
+                  src={getVoxMediaUrl(promoAvatars[0].avatarPath) ?? ''}
+                  alt=""
+                  style={{
+                    position: 'absolute',
+                    left: -10,
+                    bottom: -4,
+                    width: 20,
+                    height: 20,
+                    borderRadius: '50%',
+                    border: '2px solid var(--vox-charcoal)',
+                    objectFit: 'cover',
+                  }}
+                />
+              )}
+              {promoAvatars[1]?.avatarPath && (
+                <img
+                  src={getVoxMediaUrl(promoAvatars[1].avatarPath) ?? ''}
+                  alt=""
+                  style={{
+                    position: 'absolute',
+                    right: -10,
+                    top: -4,
+                    width: 20,
+                    height: 20,
+                    borderRadius: '50%',
+                    border: '2px solid var(--vox-charcoal)',
+                    objectFit: 'cover',
+                  }}
+                />
               )}
             </div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {currentUser ? currentUser.displayName : 'Visiteur (non connecté)'}
-              </div>
-              <div style={{ fontSize: 11, color: '#20D9FF' }}>
-                {currentUser ? `@${currentUser.handle}` : 'Connexion / Inscription'}
-              </div>
+            <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span>VOX Web & Mobile</span>
+              <ExternalLink size={11} />
             </div>
           </div>
         )}

@@ -8,6 +8,7 @@ import { VoxPostCard } from '../components/VoxPostCard';
 
 interface VoxDiscoverPageProps {
   initialQuery?: string;
+  initialCategory?: string;
   mode?: 'discover' | 'search';
   currentUser: VoxUser | null;
   token: string | null;
@@ -31,6 +32,7 @@ interface VoxDiscoverPageProps {
 
 export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
   initialQuery = '',
+  initialCategory = 'all',
   mode = 'discover',
   currentUser,
   token,
@@ -61,8 +63,12 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
     }
   }, [initialQuery]);
   const [kindFilter, setKindFilter] = useState<VoxPostKind | 'all'>('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory);
   const [langFilter, setLangFilter] = useState('all');
+
+  useEffect(() => {
+    setCategoryFilter(initialCategory);
+  }, [initialCategory]);
 
   const [users, setUsers] = useState<VoxUser[]>([]);
   const [posts, setPosts] = useState<VoxPost[]>([]);

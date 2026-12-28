@@ -2,18 +2,19 @@ import React from 'react';
 import {
   BarChart3,
   BookOpen,
-  Copy,
-  ExternalLink,
+  Camera,
   Flame,
   HelpCircle,
+  Layers,
+  Mic,
   Music2,
   UserCheck,
   UserPlus,
-  Users,
 } from 'lucide-react';
 import type { AppPage } from '../types/audio';
 import type { VoxPost, VoxUser } from '../types/vox';
 import { getVoxClient } from '../api/client';
+import { getVoxMediaUrl } from '../utils/format';
 import { VoxAvatar } from './VoxGraphics';
 
 interface VoxRightRailProps {
@@ -24,6 +25,8 @@ interface VoxRightRailProps {
   webUrl: string | null;
   onOpenTag: (tag: string) => void;
   onOpenHandle: (handle: string) => void;
+  onOpenPost: (postId: string) => void;
+  onOpenCategoryDiscover: (category: string) => void;
   onNavigate: (page: AppPage) => void;
   onRequireAuth: () => void;
   onRefreshSocial: () => Promise<void>;
@@ -35,17 +38,22 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
   suggestedUsers,
   currentUser,
   token,
-  webUrl,
   onOpenTag,
   onOpenHandle,
+  onOpenPost,
+  onOpenCategoryDiscover,
   onNavigate,
   onRequireAuth,
   onRefreshSocial,
-  onToast,
 }) => {
   const client = getVoxClient();
 
-  // Extraire les hashtags réels les plus actifs du fil
+  // Sélectionner 2 publications visuelles pour le bloc Stories / Tendances en haut à droite
+  const featuredStories = posts
+    .filter((p) => p.media.poster?.path || (p.media.images && p.media.images.length > 0))
+    .slice(0, 2);
+
+  // Fallback sur les créateurs si aucun média encore publié
   const tagMap = new Map<string, number>();
   for (const p of posts) {
     for (const t of p.hashtags) {
@@ -54,68 +62,130 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
   }
   const topTags = Array.from(tagMap.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
+    .slice(0, 5);
 
   const visibleSuggestions = suggestedUsers
     .filter((u) => u.id !== currentUser?.id)
-    .slice(0, 4);
-
-  const shareBase = webUrl || (typeof window !== 'undefined' && window.location.protocol !== 'file:' ? window.location.origin : 'http://127.0.0.1:4310');
+    .slice(0, 3);
 
   return (
-    <aside className="vox-right-rail" aria-label="Panneau latéral VOX">
-      {/* Tendances (Vague) */}
-      <section className="glass-card" style={{ padding: 15 }}>
+    <aside className="vox-right-rail" aria-label="Panneau latéral VOX" style={{ paddingLeft: 4 }}>
+      {/* Section 1 : Stories / Tendances (2 cartes portrait façon maquette) */}
+      <section>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Flame size={15} color="#B44AFF" /> Tendances
-          </h3>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Tendances</h3>
           <button
             type="button"
-            className="btn btn-ghost"
-            style={{ fontSize: 11.5, padding: '2px 7px', color: '#20D9FF' }}
             onClick={() => onNavigate('vox_discover')}
+            style={{ background: 'none', border: 'none', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}
           >
             Explorer
           </button>
         </div>
 
-        {topTags.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            Les sujets `#tag` apparaîtront ici dès les premières publications.
-          </p>
+        {featuredStories.length > 0 ? (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            {featuredStories.map((st, idx) => {
+              const rawMedia = st.media.poster?.path ?? st.media.images?.[0]?.path ?? null;
+              const imgUrl = rawMedia ? getVoxMediaUrl(rawMedia) : null;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  className="vox-story-card"
+                  onClick={() => onOpenPost(st.id)}
+                  title={st.title || 'Voir la publication'}
+                >
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt=""
+                      className="vox-natural-media"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        background:
+                          idx === 0
+                            ? 'linear-gradient(160deg, #93C5FD, #FDE68A)'
+                            : 'linear-gradient(160deg, #FBCFE8, #C4B5FD)',
+                      }}
+                    />
+                  )}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 7,
+                      right: 7,
+                      bottom: 7,
+                      background: 'rgba(255, 255, 255, 0.94)',
+                      color: '#14151A',
+                      borderRadius: 999,
+                      padding: '4px 8px 4px 4px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+                    }}
+                  >
+                    <VoxAvatar
+                      name={st.author?.displayName ?? 'VOX'}
+                      avatarPath={st.author?.avatarPath}
+                      size={20}
+                    />
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {st.author?.displayName ?? 'VOX'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {topTags.map(([tag, count]) => (
+          <div className="glass-card" style={{ padding: 14, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            Les cartes à la une apparaîtront ici dès les premières publications visuelles.
+          </div>
+        )}
+
+        {topTags.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 10 }}>
+            {topTags.map(([tag]) => (
               <button
                 key={tag}
                 type="button"
-                className="nav-item"
-                style={{ justifyContent: 'space-between', padding: '7px 10px', fontSize: 13 }}
                 onClick={() => onOpenTag(tag)}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  color: '#315BFF',
+                  background: 'rgba(49, 91, 255, 0.08)',
+                  border: '1px solid rgba(49, 91, 255, 0.14)',
+                  borderRadius: 999,
+                  padding: '2px 9px',
+                }}
               >
-                <span style={{ color: '#20D9FF', fontWeight: 600 }}>#{tag}</span>
-                <span className="nav-badge">{count}</span>
+                <Flame size={10} style={{ verticalAlign: 'middle', marginRight: 3 }} />#{tag}
               </button>
             ))}
           </div>
         )}
       </section>
 
-      {/* Suggestions de créateurs */}
-      <section className="glass-card" style={{ padding: 15 }}>
+      {/* Section 2 : Suggestions (avatar + nom + bouton pill noir Suivre) */}
+      <section>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Users size={15} color="#20D9FF" /> Suggestions
-          </h3>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ fontSize: 11.5, padding: '2px 7px', color: '#20D9FF' }}
-            onClick={() => onNavigate('vox_search')}
-          >
-            Annuaire
-          </button>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Suggestions</h3>
         </div>
 
         {visibleSuggestions.length === 0 ? (
@@ -123,7 +193,7 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
             Aucun autre membre inscrit pour le moment.
           </p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
             {visibleSuggestions.map((u) => (
               <div
                 key={u.id}
@@ -135,7 +205,7 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 9,
+                    gap: 10,
                     minWidth: 0,
                     background: 'none',
                     border: 'none',
@@ -144,12 +214,12 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
                     flex: 1,
                   }}
                 >
-                  <VoxAvatar name={u.displayName} avatarPath={u.avatarPath} size={34} />
+                  <VoxAvatar name={u.displayName} avatarPath={u.avatarPath} size={38} />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {u.displayName}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#20D9FF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       @{u.handle}
                     </div>
                   </div>
@@ -157,7 +227,7 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
                 <button
                   type="button"
                   className={`btn ${u.isFollowing ? '' : 'btn-primary'}`}
-                  style={{ padding: '4px 10px', fontSize: 11.5, flexShrink: 0 }}
+                  style={{ padding: '5px 13px', fontSize: 11.5, fontWeight: 700, flexShrink: 0 }}
                   onClick={async () => {
                     if (!token) return onRequireAuth();
                     await client.voxToggleFollow(token, u.id);
@@ -171,92 +241,126 @@ export const VoxRightRail: React.FC<VoxRightRailProps> = ({
             ))}
           </div>
         )}
-      </section>
 
-      {/* Liens du réseau social VOX (Web, Statistiques, Audio local) */}
-      <section className="glass-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
-          Liens rapides VOX
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn"
-            style={{ fontSize: 11.5, padding: '5px 10px' }}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(shareBase);
-                onToast(`Lien VOX copié : ${shareBase}`);
-              } catch {
-                onToast(shareBase);
-              }
-            }}
-          >
-            <Copy size={12} /> Copier l’URL Web
-          </button>
-          {typeof window !== 'undefined' && window.location.protocol === 'file:' && (
-            <button
-              type="button"
-              className="btn"
-              style={{ fontSize: 11.5, padding: '5px 10px' }}
-              onClick={() => client.voxOpenExternalUrl(shareBase)}
-            >
-              <ExternalLink size={12} /> Ouvrir sur le Web
-            </button>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
-          {currentUser && (
-            <button
-              type="button"
-              className="nav-item"
-              style={{ padding: '6px 9px', fontSize: 12.5 }}
-              onClick={() => onNavigate('vox_stats')}
-            >
-              <BarChart3 size={14} color="#20D9FF" /> Observatoire (Mes statistiques)
-            </button>
-          )}
-          <button
-            type="button"
-            className="nav-item"
-            style={{ padding: '6px 9px', fontSize: 12.5 }}
-            onClick={() => onNavigate('all')}
-          >
-            <Music2 size={14} color="#B44AFF" /> Mon Audio Local (appareil)
-          </button>
-        </div>
-
-        <div
+        <button
+          type="button"
+          onClick={() => onNavigate('vox_search')}
           style={{
-            marginTop: 4,
-            paddingTop: 8,
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 10,
-            fontSize: 11.5,
+            marginTop: 10,
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            fontSize: 12.5,
+            fontWeight: 600,
             color: 'var(--text-muted)',
           }}
         >
+          Voir tout
+        </button>
+      </section>
+
+      {/* Section 3 : Recommandations 2x2 colorées façon maquette */}
+      <section>
+        <h3 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 800 }}>Recommandations</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <button
             type="button"
-            className="vox-inline-link"
-            style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            onClick={() => onNavigate('vox_legal')}
+            className="vox-rec-tile"
+            onClick={() => onOpenCategoryDiscover('Podcasts')}
+            style={{
+              background: '#DCE7FA',
+              color: '#1E293B',
+              borderRadius: '50%',
+            }}
           >
-            <BookOpen size={12} /> Vie privée & Légal
+            <Mic size={20} color="#1E293B" />
+            <span>Podcasts</span>
           </button>
+
           <button
             type="button"
-            className="vox-inline-link"
-            style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            onClick={() => onNavigate('vox_help')}
+            className="vox-rec-tile"
+            onClick={() => onOpenCategoryDiscover('Musique & Son')}
+            style={{
+              background: '#F48FB1',
+              color: '#14151A',
+              borderRadius: '50%',
+            }}
           >
-            <HelpCircle size={12} /> Centre d’aide
+            <Music2 size={20} color="#14151A" />
+            <span>Musique</span>
+          </button>
+
+          <button
+            type="button"
+            className="vox-rec-tile"
+            onClick={() => onOpenCategoryDiscover('Photographie')}
+            style={{
+              background: 'linear-gradient(135deg, #D1FAE5, #FDE68A)',
+              color: '#14151A',
+              borderRadius: '50%',
+            }}
+          >
+            <Camera size={20} color="#14151A" />
+            <span>Photos</span>
+          </button>
+
+          <button
+            type="button"
+            className="vox-rec-tile"
+            onClick={() => onOpenCategoryDiscover('Événements & Affiches')}
+            style={{
+              background: '#C49BFF',
+              color: '#14151A',
+              borderRadius: 22,
+            }}
+          >
+            <Layers size={20} color="#14151A" />
+            <span>Affiches</span>
           </button>
         </div>
       </section>
+
+      {/* Liens discrets en pied du panneau droit */}
+      <div
+        style={{
+          marginTop: 4,
+          paddingTop: 10,
+          borderTop: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 10,
+          fontSize: 11.5,
+          color: 'var(--text-muted)',
+        }}
+      >
+        {currentUser && (
+          <button
+            type="button"
+            className="vox-inline-link"
+            style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onClick={() => onNavigate('vox_stats')}
+          >
+            <BarChart3 size={12} /> Observatoire
+          </button>
+        )}
+        <button
+          type="button"
+          className="vox-inline-link"
+          style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          onClick={() => onNavigate('vox_legal')}
+        >
+          <BookOpen size={12} /> Vie privée
+        </button>
+        <button
+          type="button"
+          className="vox-inline-link"
+          style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          onClick={() => onNavigate('vox_help')}
+        >
+          <HelpCircle size={12} /> Aide
+        </button>
+      </div>
     </aside>
   );
 };

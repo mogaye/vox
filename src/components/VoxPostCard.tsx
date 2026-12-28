@@ -26,6 +26,8 @@ import { VoxRichText } from './VoxRichText';
 
 interface VoxPostCardProps {
   post: VoxPost;
+  pastelIndex?: number;
+  knownUsers?: VoxUser[];
   currentUser: VoxUser | null;
   token: string | null;
   webUrl?: string | null;
@@ -48,6 +50,8 @@ interface VoxPostCardProps {
 
 export const VoxPostCard: React.FC<VoxPostCardProps> = ({
   post,
+  pastelIndex = 0,
+  knownUsers = [],
   currentUser,
   token,
   webUrl = null,
@@ -80,6 +84,8 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
   const [reportStep, setReportStep] = useState<1 | 2 | 3>(1);
   const [reportCategory, setReportCategory] = useState('Contenu inapproprié');
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+  const [reactionEmoji, setReactionEmoji] = useState('🔥');
 
   const safeOpenHandle = (h: string) => {
     if (onOpenHandle) onOpenHandle(h);
@@ -255,7 +261,7 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
         </div>
       </div>
       <div style={{ fontSize: 13, marginTop: 4, whiteSpace: 'pre-wrap' }}>
-        <VoxRichText text={c.body} onOpenTag={safeOpenTag} onOpenHandle={safeOpenHandle} />
+        <VoxRichText text={c.body} knownUsers={knownUsers} onOpenTag={safeOpenTag} onOpenHandle={safeOpenHandle} />
       </div>
       {c.replies && c.replies.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
@@ -283,9 +289,39 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
   const renderImagesBlock = () => {
     const imgs = post.media.images ?? [];
     if (imgs.length === 0) return null;
-    const cols = imgs.length === 1 ? '1fr' : imgs.length === 2 ? '1fr 1fr' : 'repeat(2, 1fr)';
+    if (imgs.length === 3) {
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.65fr', gap: 10 }}>
+          {imgs.map((img, i) => {
+            const url = getVoxMediaUrl(img.path);
+            if (!url) return null;
+            return (
+              <div
+                key={img.id}
+                onClick={() => setLightboxUrl(url)}
+                style={{
+                  borderRadius: 16,
+                  overflow: 'hidden',
+                  cursor: 'zoom-in',
+                  height: 196,
+                  background: 'rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                <img
+                  src={url}
+                  alt={img.caption || post.title || `Photo ${i + 1}`}
+                  className="vox-natural-media"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+    const cols = imgs.length === 1 ? '1fr' : '1fr 1fr';
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 10 }}>
         {imgs.map((img) => {
           const url = getVoxMediaUrl(img.path);
           if (!url) return null;
@@ -302,12 +338,11 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
               key={img.id}
               onClick={() => setLightboxUrl(url)}
               style={{
-                borderRadius: 14,
+                borderRadius: 16,
                 overflow: 'hidden',
-                border: '1px solid rgba(255,255,255,0.1)',
                 cursor: 'zoom-in',
-                maxHeight: imgs.length === 1 ? 520 : 280,
-                background: '#05050A',
+                maxHeight: imgs.length === 1 ? 460 : 260,
+                background: 'rgba(15, 23, 42, 0.06)',
               }}
             >
               <img
@@ -316,7 +351,7 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
                 className="vox-natural-media"
                 style={{
                   height: '100%',
-                  maxHeight: imgs.length === 1 ? 520 : 280,
+                  maxHeight: imgs.length === 1 ? 460 : 260,
                   aspectRatio: aspectCss,
                 }}
               />
@@ -428,8 +463,10 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
     combined: 'Multimédia',
   };
 
+  const pastelClass = `pastel-${pastelIndex % 4}`;
+
   return (
-    <article className="vox-post-card">
+    <article className={`vox-post-card ${pastelClass}`}>
       {/* En-tête auteur */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <div
@@ -469,8 +506,19 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
         </div>
 
         <div style={{ position: 'relative' }}>
-          <button className="btn btn-icon btn-ghost" onClick={() => setMenuOpen((v) => !v)}>
-            <MoreHorizontal size={17} color="#A5A5B8" />
+          <button
+            className="btn btn-icon"
+            style={{
+              width: 32,
+              height: 32,
+              padding: 0,
+              background: 'rgba(255,255,255,0.75)',
+              borderColor: 'rgba(15,23,42,0.08)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <MoreHorizontal size={16} />
           </button>
           {menuOpen && (
             <div
@@ -561,17 +609,13 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
       {post.body && (
         <div
           style={{
-            fontSize: post.kind === 'text' ? 15.5 : 14,
-            lineHeight: 1.58,
+            fontSize: post.kind === 'text' ? 14.5 : 14,
+            lineHeight: 1.56,
             whiteSpace: 'pre-wrap',
             color: 'var(--text-primary)',
-            padding: post.kind === 'text' ? '10px 14px' : 0,
-            borderRadius: post.kind === 'text' ? 14 : 0,
-            background: post.kind === 'text' ? 'rgba(255,255,255,0.035)' : 'transparent',
-            borderLeft: post.kind === 'text' ? '3px solid #852BFF' : undefined,
           }}
         >
-          <VoxRichText text={post.body} onOpenTag={safeOpenTag} onOpenHandle={safeOpenHandle} />
+          <VoxRichText text={post.body} knownUsers={knownUsers} onOpenTag={safeOpenTag} onOpenHandle={safeOpenHandle} />
         </div>
       )}
 
@@ -584,12 +628,12 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
         <div
           className="glass-card"
           onClick={() => safeOpenPost(post.repostOf!.id)}
-          style={{ padding: 12, background: 'rgba(5,5,10,0.45)', borderColor: 'rgba(255,255,255,0.1)', cursor: 'pointer' }}
+          style={{ padding: 12, borderRadius: 14, cursor: 'pointer' }}
         >
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#20D9FF', marginBottom: 4 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#315BFF', marginBottom: 4 }}>
             @{post.repostOf.author?.handle} · {post.repostOf.title || 'Publication originale'}
           </div>
-          <div style={{ fontSize: 13, color: '#A5A5B8' }}>{post.repostOf.body.slice(0, 200)}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{post.repostOf.body.slice(0, 200)}</div>
         </div>
       )}
 
@@ -603,10 +647,11 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
               onClick={() => safeOpenTag(tag)}
               style={{
                 fontSize: 12,
-                color: '#20D9FF',
-                background: 'rgba(32,217,255,0.1)',
-                border: '1px solid rgba(32,217,255,0.2)',
-                padding: '2px 9px',
+                fontWeight: 600,
+                color: '#315BFF',
+                background: 'rgba(49, 91, 255, 0.09)',
+                border: '1px solid rgba(49, 91, 255, 0.16)',
+                padding: '2px 10px',
                 borderRadius: 999,
               }}
             >
@@ -616,63 +661,127 @@ export const VoxPostCard: React.FC<VoxPostCardProps> = ({
         </div>
       )}
 
-      {/* Barre d'actions sociales */}
+      {/* Barre d'actions sociales + réaction rapide façon maquette */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingTop: 6,
-          borderTop: '1px solid rgba(255,255,255,0.07)',
+          gap: 8,
+          paddingTop: 4,
+          position: 'relative',
+          flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
           <button
             className={`btn btn-ghost aime ${post.likedByMe ? 'actif' : ''}`}
-            style={{ padding: '5px 10px' }}
+            style={{ padding: '5px 9px', fontSize: 12.5, color: post.likedByMe ? '#E11D48' : 'var(--text-secondary)' }}
             onClick={handleLike}
           >
             <Heart
-              size={16}
-              color={post.likedByMe ? '#B44AFF' : '#A5A5B8'}
-              fill={post.likedByMe ? '#B44AFF' : 'none'}
+              size={15}
+              color={post.likedByMe ? '#F43F5E' : 'currentColor'}
+              fill={post.likedByMe ? '#F43F5E' : 'none'}
             />
             <span>{post.likesCount}</span>
           </button>
 
           <button
             className="btn btn-ghost"
-            style={{ padding: '5px 10px' }}
+            style={{ padding: '5px 9px', fontSize: 12.5, color: 'var(--text-secondary)' }}
             onClick={handleToggleComments}
             disabled={!post.allowComments}
             title={post.allowComments ? 'Commentaires' : 'Commentaires désactivés'}
           >
-            <MessageCircle size={16} color="#A5A5B8" />
+            <MessageCircle size={15} />
             <span>{post.commentsCount}</span>
           </button>
 
-          <button className="btn btn-ghost" style={{ padding: '5px 10px' }} onClick={() => setShareOpen(true)}>
-            <Share2 size={16} color="#A5A5B8" />
+          <button
+            className="btn btn-ghost"
+            style={{ padding: '5px 9px', fontSize: 12.5, color: 'var(--text-secondary)' }}
+            onClick={() => setShareOpen(true)}
+          >
+            <Share2 size={15} />
             <span>{post.sharesCount}</span>
+          </button>
+
+          <button
+            className={`btn btn-ghost vox-bookmark-anim ${post.savedByMe ? 'actif' : ''}`}
+            style={{ padding: '5px 8px', color: post.savedByMe ? '#315BFF' : 'var(--text-secondary)' }}
+            onClick={() => {
+              if (!token) return onRequireAuth();
+              if (collections.length > 1) setSaveColOpen(true);
+              else handleSave();
+            }}
+            title="Enregistrer dans vos favoris"
+          >
+            <Bookmark
+              size={15}
+              color={post.savedByMe ? '#315BFF' : 'currentColor'}
+              fill={post.savedByMe ? '#315BFF' : 'none'}
+            />
           </button>
         </div>
 
-        <button
-          className={`btn btn-ghost vox-bookmark-anim ${post.savedByMe ? 'actif' : ''}`}
-          style={{ padding: '5px 10px' }}
-          onClick={() => {
-            if (!token) return onRequireAuth();
-            if (collections.length > 1) setSaveColOpen(true);
-            else handleSave();
-          }}
-          title="Enregistrer dans vos favoris"
-        >
-          <Bookmark
-            size={16}
-            color={post.savedByMe ? '#20D9FF' : '#A5A5B8'}
-            fill={post.savedByMe ? '#20D9FF' : 'none'}
-          />
-        </button>
+        {/* Capsule de réactions rapides + pilule 🔥 Woow!!! */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
+          {reactionPickerOpen && (
+            <div
+              className="vox-reaction-bar"
+              style={{ position: 'absolute', bottom: 38, right: 0, zIndex: 25 }}
+            >
+              {['🔥', '😍', '😮', '🥰', '❤️'].map((emo) => (
+                <button
+                  key={emo}
+                  type="button"
+                  style={{ border: 'none', background: 'none', fontSize: 16, padding: '2px 4px', cursor: 'pointer' }}
+                  onClick={async () => {
+                    setReactionEmoji(emo);
+                    setReactionPickerOpen(false);
+                    if (!post.likedByMe) await handleLike();
+                    onToast(`Réaction ${emo} ajoutée !`);
+                  }}
+                >
+                  {emo}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{
+                  border: 'none',
+                  background: '#14151A',
+                  color: '#fff',
+                  width: 20,
+                  height: 20,
+                  borderRadius: '50%',
+                  fontSize: 11,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+                onClick={() => setReactionPickerOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="vox-reaction-pill"
+            onClick={() => setReactionPickerOpen((v) => !v)}
+            style={{
+              background: post.likedByMe ? '#FF6B81' : 'rgba(255, 255, 255, 0.85)',
+              color: post.likedByMe ? '#FFFFFF' : '#E11D48',
+              boxShadow: '0 4px 12px rgba(244, 63, 94, 0.16)',
+            }}
+            title="Réagir rapidement"
+          >
+            <span>{reactionEmoji}</span>
+            <span>Woow!!!</span>
+          </button>
+        </div>
       </div>
 
       {/* Zone de commentaires */}

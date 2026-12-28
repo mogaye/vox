@@ -11,11 +11,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Moon,
   Music2,
   PanelRightClose,
   PanelRightOpen,
   Search,
   Sparkles,
+  Sun,
   User,
   UserPlus,
   WifiOff,
@@ -121,9 +123,9 @@ function loadMiniPlayerMode(): FloatingPlayerMode {
 
 function loadSavedTheme(): 'dark' | 'light' {
   try {
-    return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
@@ -192,6 +194,7 @@ export const App: React.FC = () => {
   const [initialConvId, setInitialConvId] = useState<string | null>(initialRoute.conversationId ?? null);
   const [voxSearchInput, setVoxSearchInput] = useState(initialRoute.searchQuery ?? '');
   const [voxDiscoverQuery, setVoxDiscoverQuery] = useState(initialRoute.searchQuery ?? '');
+  const [voxDiscoverCategory, setVoxDiscoverCategory] = useState('all');
 
   // Audio local (outil secondaire préservé)
   const [activeCategoryParam, setActiveCategoryParam] = useState<AudioCategory | null>(null);
@@ -761,6 +764,7 @@ export const App: React.FC = () => {
         intense={Boolean(player.expanded || lyricsTheaterOpen)}
         presetId={settings.fluidPresetId}
       />
+      <div className="vox-ambient-veil" aria-hidden="true" />
 
       {!player.expanded && (
         <div className="app-shell">
@@ -782,6 +786,8 @@ export const App: React.FC = () => {
               onOpenComposer={() => handleOpenComposer('text')}
               onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
               currentUser={currentUser}
+              suggestedUsers={suggestedUsers}
+              webUrl={webUrl}
               unreadNotifications={unreadNotifications}
               unreadMessages={unreadMessages}
               playlists={playlists}
@@ -968,6 +974,15 @@ export const App: React.FC = () => {
 
                   <button
                     type="button"
+                    className="topbar-circle-btn"
+                    onClick={() => setUiTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                    title={uiTheme === 'light' ? 'Passer en mode sombre VOX' : 'Passer en mode clair Studio'}
+                  >
+                    {uiTheme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+                  </button>
+
+                  <button
+                    type="button"
                     className="btn"
                     data-fluid-cycle="true"
                     style={{ padding: '6px 12px', fontSize: 12 }}
@@ -1119,6 +1134,7 @@ export const App: React.FC = () => {
                     <VoxFeedPage
                       posts={posts}
                       drafts={drafts}
+                      knownUsers={suggestedUsers}
                       loading={socialLoading}
                       activeTab={feedTab}
                       showDrafts={showDrafts}
@@ -1152,6 +1168,7 @@ export const App: React.FC = () => {
                   {(activePage === 'vox_discover' || activePage === 'vox_search') && (
                     <VoxDiscoverPage
                       initialQuery={voxDiscoverQuery}
+                      initialCategory={voxDiscoverCategory}
                       mode={activePage === 'vox_search' ? 'search' : 'discover'}
                       currentUser={currentUser}
                       token={token}
@@ -1547,6 +1564,12 @@ export const App: React.FC = () => {
                 webUrl={webUrl}
                 onOpenTag={handleOpenTag}
                 onOpenHandle={handleOpenHandle}
+                onOpenPost={handleOpenPost}
+                onOpenCategoryDiscover={(cat) => {
+                  setVoxDiscoverCategory(cat);
+                  setVoxDiscoverQuery('');
+                  navigateTo('vox_discover');
+                }}
                 onNavigate={navigateTo}
                 onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
                 onRefreshSocial={() => refreshSocial()}
