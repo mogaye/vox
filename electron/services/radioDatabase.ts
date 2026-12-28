@@ -368,7 +368,30 @@ export class RadioDatabase {
         sleep_minutes_default INTEGER NOT NULL DEFAULT 30,
         updated_at INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS radio_meta (
+        meta_key TEXT PRIMARY KEY,
+        meta_value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
+  }
+
+  getMeta(key: string): string | null {
+    const row = this.db
+      .prepare('SELECT meta_value FROM radio_meta WHERE meta_key = ?')
+      .get(key) as { meta_value: string } | undefined;
+    return row ? String(row.meta_value) : null;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO radio_meta (meta_key, meta_value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(meta_key) DO UPDATE SET meta_value = excluded.meta_value, updated_at = excluded.updated_at`
+      )
+      .run(key, value, Date.now());
   }
 
   private mapStationRow(r: Record<string, unknown>, favSet?: Set<string>): RadioStation {
