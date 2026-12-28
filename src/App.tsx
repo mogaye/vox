@@ -74,6 +74,7 @@ import { VoxHelpPage, VoxLegalPage, VoxNotFoundPage, VoxStatsPage, VoxTagPage } 
 import { VoxRightRail } from './components/VoxRightRail';
 import { MobileHeader } from './components/MobileHeader';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobileAudioFab } from './components/MobileAudioFab';
 import { useIsMobile } from './hooks/useIsMobile';
 import { HomePage } from './pages/HomePage';
 import { AllAudiosPage } from './pages/AllAudiosPage';
@@ -1640,15 +1641,30 @@ export const App: React.FC = () => {
 
           {/* BARRE NAVIGATION MOBILE DÉDIÉE (< 768px : 5 actions avec bouton + central flottant) */}
           {isMobile && (
-            <MobileBottomNav
-              activePage={activePage}
-              hidden={mobileNavHidden}
-              currentUser={currentUser}
-              unreadMessages={unreadMessages}
-              onNavigate={navigateTo}
-              onOpenComposer={() => handleOpenComposer('text')}
-              onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
-            />
+            <>
+              <MobileAudioFab
+                activePage={activePage}
+                isLocalSection={isLocalSection}
+                totalTracks={allTracks.length}
+                favoritesCount={favoritesCount}
+                unclassifiedCount={unclassifiedCount}
+                transcriptionsCount={transcriptionsCount}
+                scanProgress={scanProgress}
+                hasPendingScan={hasPendingScan}
+                onNavigate={navigateTo}
+                onTriggerScan={() => client.startScan().then(refreshLibrary)}
+                onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
+              />
+              <MobileBottomNav
+                activePage={activePage}
+                hidden={mobileNavHidden}
+                currentUser={currentUser}
+                unreadMessages={unreadMessages}
+                onNavigate={navigateTo}
+                onOpenComposer={() => handleOpenComposer('text')}
+                onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+              />
+            </>
           )}
 
           {/* NOUVEAU MINI-LECTEUR FLOTTANT SECONDAIRE DÉPLAÇABLE */}

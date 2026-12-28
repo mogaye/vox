@@ -71,11 +71,15 @@ export function routeToPath(route: VoxRouteState): string {
 }
 
 export function parseRouteFromLocation(loc: Location = window.location): VoxRouteState {
-  // En mode Electron (file://), les routes sont persistées dans location.hash (#/p/...)
+  // Routage par hash (#/...) en priorité (Electron + Web mobile/hébergé pour éviter les 404 au rechargement)
+  const hasHashRoute = loc.hash.startsWith('#/') || loc.hash.startsWith('#');
+  const hashContent = hasHashRoute ? loc.hash.slice(1) : '';
   const rawSource =
     loc.protocol === 'file:'
-      ? (loc.hash.startsWith('#') ? loc.hash.slice(1) : '/accueil') || '/accueil'
-      : `${loc.pathname}${loc.search}`;
+      ? hashContent || '/accueil'
+      : hashContent.startsWith('/')
+        ? hashContent
+        : `${loc.pathname}${loc.search}`;
 
   // Compatibilité avec anciens liens ?post=...
   const url = new URL(rawSource.startsWith('/') ? rawSource : `/${rawSource}`, 'http://vox.local');
@@ -130,22 +134,24 @@ export function buildVoxShareUrl(webBaseUrl: string | null, route: VoxRouteState
     window.location.protocol === 'file:'
       ? webBaseUrl || 'http://127.0.0.1:4310'
       : window.location.origin;
-  return `${origin.replace(/\/+$/, '')}${routeToPath(route)}`;
+  return `${origin.replace(/\/+$/, '')}/#${routeToPath(route)}`;
 }
 
 export function syncBrowserHistory(route: VoxRouteState, replace = false): void {
   const pathStr = routeToPath(route);
+  const nextHash = `#${pathStr}`;
   if (window.location.protocol === 'file:') {
-    const nextHash = `#${pathStr}`;
     if (window.location.hash !== nextHash) {
       if (replace) window.history.replaceState(route, '', nextHash);
       else window.history.pushState(route, '', nextHash);
     }
   } else {
-    const current = `${window.location.pathname}${window.location.search}`;
-    if (current !== pathStr) {
-      if (replace) window.history.replaceState(route, '', pathStr);
-      else window.history.pushState(route, '', pathStr);
+    // Toujours garder pathname sur "/" afin que le rechargement mobile ne déclenche jamais un 404 côté proxy
+    const targetUrl = `/${nextHash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentUrl !== targetUrl) {
+      if (replace) window.history.replaceState(route, '', targetUrl);
+      else window.history.pushState(route, '', targetUrl);
     }
   }
 }
