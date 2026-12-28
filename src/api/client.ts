@@ -35,18 +35,30 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-async function httpJson<T>(url: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+async function httpJson<T>(
+  url: string,
+  options: RequestInit = {},
+  token?: string | null,
+  omitAuth = false
+): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options.headers as Record<string, string>) ?? {}),
   };
-  const activeToken = token ?? getStoredToken();
-  if (activeToken) {
-    headers.Authorization = `Bearer ${activeToken}`;
+  if (!omitAuth) {
+    const activeToken = token !== undefined ? token : getStoredToken();
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    }
   }
   const resp = await fetch(url, { ...options, headers });
   const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
   if (!resp.ok) {
+    if (resp.status === 404 && !data?.error) {
+      throw new Error(
+        'Service API introuvable (HTTP 404). Vérifiez que le serveur RESONO est démarré sur cette adresse.'
+      );
+    }
     throw new Error(data?.error || `HTTP ${resp.status}`);
   }
   return data;
@@ -186,9 +198,10 @@ const webFallbackAPI: AetherAPI = {
   },
 
   voxAuthStatus: async (token) => httpJson('/api/auth/status', {}, token),
-  voxRegister: async (input) => httpJson('/api/auth/register', { method: 'POST', body: JSON.stringify(input) }),
+  voxRegister: async (input) =>
+    httpJson('/api/auth/register', { method: 'POST', body: JSON.stringify(input) }, null, true),
   voxLogin: async (identifier, password) =>
-    httpJson('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
+    httpJson('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }, null, true),
   voxLogout: async (token) => httpJson('/api/auth/logout', { method: 'POST' }, token),
 
   voxListUsers: async (token, query = '') =>

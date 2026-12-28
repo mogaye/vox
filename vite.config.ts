@@ -13,5 +13,9 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     allowedHosts: true,
+    proxy: {
+      '/api': process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:4310',
+      '/media': process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:4310',
+    },
   },
 });

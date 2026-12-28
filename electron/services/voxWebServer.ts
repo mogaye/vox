@@ -120,13 +120,15 @@ export class VoxWebServer {
     const handler = async (req: http.IncomingMessage, res: http.ServerResponse) => {
       try {
         const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
-        let pathname: string;
+        let rawPathname: string;
         try {
-          pathname = decodeURIComponent(url.pathname);
+          rawPathname = decodeURIComponent(url.pathname);
         } catch {
           sendError(res, 400, 'URL invalide.');
           return;
         }
+        const collapsed = rawPathname.replace(/\/{2,}/g, '/');
+        const pathname = collapsed.length > 1 ? collapsed.replace(/\/+$/, '') : collapsed;
         const method = (req.method ?? 'GET').toUpperCase();
         const authHeader = req.headers.authorization;
         const token =
@@ -185,37 +187,64 @@ export class VoxWebServer {
 
         // ---- API REST VOX ----
         if (pathname.startsWith('/api/')) {
+          if (method === 'OPTIONS') {
+            res.writeHead(204, {
+              'Cache-Control': 'no-store',
+              Allow: 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+            });
+            res.end();
+            return;
+          }
+
           if (pathname === '/api/health' && method === 'GET') {
             sendJson(res, 200, { ok: true, service: 'vox', usersCount: this.vox.getRegisteredUsersCount() });
             return;
           }
 
           // Auth
-          if (pathname === '/api/auth/status' && method === 'GET') {
+          if (pathname === '/api/auth/status') {
+            if (method !== 'GET') return sendError(res, 405, 'Méthode non autorisée.');
             sendJson(res, 200, { user: viewer, usersCount: this.vox.getRegisteredUsersCount() });
             return;
           }
-          if (pathname === '/api/auth/register' && method === 'POST') {
-            const b = await readJsonBody(req);
-            const result = this.vox.registerUser({
-              handle: String(b.handle ?? ''),
-              displayName: String(b.displayName ?? ''),
-              email: String(b.email ?? ''),
-              password: String(b.password ?? ''),
-              country: typeof b.country === 'string' ? b.country : '',
-              language: typeof b.language === 'string' ? b.language : 'fr',
-              bio: typeof b.bio === 'string' ? b.bio : '',
-            });
-            sendJson(res, 201, result);
+          if (pathname === '/api/auth/register') {
+            if (method !== 'POST') return sendError(res, 405, 'Méthode non autorisée.');
+            try {
+              const b = await readJsonBody(req);
+              const result = this.vox.registerUser({
+                handle: String(b.handle ?? ''),
+                displayName: String(b.displayName ?? ''),
+                email: String(b.email ?? ''),
+                password: String(b.password ?? ''),
+                country: typeof b.country === 'string' ? b.country : '',
+                language: typeof b.language === 'string' ? b.language : 'fr',
+                bio: typeof b.bio === 'string' ? b.bio : '',
+              });
+              sendJson(res, 201, result);
+            } catch (authErr) {
+              const msg = authErr instanceof Error ? authErr.message : 'Erreur lors de la création du compte.';
+              const lower = msg.toLowerCase();
+              const status = lower.includes('déjà utilisé') ? 409 : 400;
+              sendError(res, status, msg);
+            }
             return;
           }
-          if (pathname === '/api/auth/login' && method === 'POST') {
-            const b = await readJsonBody(req);
-            const result = this.vox.loginUser(String(b.identifier ?? ''), String(b.password ?? ''));
-            sendJson(res, 200, result);
+          if (pathname === '/api/auth/login') {
+            if (method !== 'POST') return sendError(res, 405, 'Méthode non autorisée.');
+            try {
+              const b = await readJsonBody(req);
+              const result = this.vox.loginUser(String(b.identifier ?? ''), String(b.password ?? ''));
+              sendJson(res, 200, result);
+            } catch (authErr) {
+              const msg = authErr instanceof Error ? authErr.message : 'Identifiant ou mot de passe incorrect.';
+              const lower = msg.toLowerCase();
+              const status = lower.includes('suspendu') ? 403 : 401;
+              sendError(res, status, msg);
+            }
             return;
           }
-          if (pathname === '/api/auth/logout' && method === 'POST') {
+          if (pathname === '/api/auth/logout') {
+            if (method !== 'POST') return sendError(res, 405, 'Méthode non autorisée.');
             if (token) this.vox.logoutSession(token);
             sendJson(res, 200, { ok: true });
             return;
