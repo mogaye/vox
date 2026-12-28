@@ -50,7 +50,8 @@ function streamNodeFileWithRange(
   filePath: string,
   req: http.IncomingMessage,
   res: http.ServerResponse,
-  contentType: string
+  contentType: string,
+  cacheControl = 'no-cache'
 ): void {
   const stat = fs.statSync(filePath);
   const fileSize = stat.size;
@@ -71,19 +72,25 @@ function streamNodeFileWithRange(
         'Accept-Ranges': 'bytes',
         'Content-Length': String(end - start + 1),
         'Content-Type': contentType,
-        'Cache-Control': 'no-cache',
+        'Cache-Control': cacheControl,
       });
       fs.createReadStream(filePath, { start, end }).pipe(res);
       return;
     }
   }
 
-  res.writeHead(200, {
+  const headers: http.OutgoingHttpHeaders = {
     'Accept-Ranges': 'bytes',
     'Content-Length': String(fileSize),
     'Content-Type': contentType,
-    'Cache-Control': 'no-cache',
-  });
+    'Cache-Control': cacheControl,
+  };
+  if (cacheControl.includes('no-store')) {
+    headers.Pragma = 'no-cache';
+    headers.Expires = '0';
+  }
+
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -104,13 +111,19 @@ export class VoxWebServer {
     return this.boundPort;
   }
 
-  async start(preferredPort = 4310): Promise<number> {
+  async start(preferredPort = 3000, host = '127.0.0.1'): Promise<number> {
     if (this.server) return this.boundPort ?? preferredPort;
 
     const handler = async (req: http.IncomingMessage, res: http.ServerResponse) => {
       try {
         const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
-        const pathname = decodeURIComponent(url.pathname);
+        let pathname: string;
+        try {
+          pathname = decodeURIComponent(url.pathname);
+        } catch {
+          sendError(res, 400, 'URL invalide.');
+          return;
+        }
         const method = (req.method ?? 'GET').toUpperCase();
         const authHeader = req.headers.authorization;
         const token =
@@ -537,7 +550,14 @@ export class VoxWebServer {
         }
         if (fs.existsSync(staticPath)) {
           const ext = path.extname(staticPath).toLowerCase();
-          streamNodeFileWithRange(staticPath, req, res, MIME_BY_EXT[ext] ?? 'application/octet-stream');
+          const isHtml = ext === '.html';
+          const isHashedAsset = pathname.startsWith('/assets/');
+          const cacheHeader = isHtml
+            ? 'no-store, no-cache, must-revalidate, max-age=0'
+            : isHashedAsset
+              ? 'public, max-age=31536000, immutable'
+              : 'no-cache';
+          streamNodeFileWithRange(staticPath, req, res, MIME_BY_EXT[ext] ?? 'application/octet-stream', cacheHeader);
           return;
         }
         res.writeHead(404);
@@ -557,7 +577,7 @@ export class VoxWebServer {
             reject(err);
           }
         });
-        srv.listen(port, '127.0.0.1', () => {
+        srv.listen(port, host, () => {
           this.server = srv;
           const addr = srv.address();
           this.boundPort = typeof addr === 'object' && addr ? addr.port : port;

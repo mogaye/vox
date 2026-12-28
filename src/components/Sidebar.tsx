@@ -145,6 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* En-tête profil façon maquette : badge artistique + avatar superposé centrés */}
       {!collapsed ? (
         <div
+          className="sidebar-brand-wrap"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -155,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
+            className="btn btn-icon btn-ghost sidebar-collapse-btn"
             onClick={onToggleCollapse}
             title="Réduire la barre latérale"
             style={{ position: 'absolute', right: 0, top: 0, padding: 5 }}
@@ -170,6 +171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             {/* Disque créatif pastel VOX à gauche */}
             <div
+              className="sidebar-vox-disc"
               style={{
                 width: 48,
                 height: 48,
@@ -189,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             {/* Avatar utilisateur superposé à droite */}
             <div
-              className="vox-avatar"
+              className="vox-avatar sidebar-avatar-badge"
               style={{
                 width: 50,
                 height: 50,

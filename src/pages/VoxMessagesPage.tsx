@@ -157,7 +157,7 @@ export const VoxMessagesPage: React.FC<VoxMessagesPageProps> = ({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(250px, 0.9fr) 1.6fr', gap: 14, minHeight: 490 }}>
+      <div className="vox-messages-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(250px, 0.9fr) 1.6fr', gap: 14, minHeight: 490 }}>
         {/* Liste des conversations */}
         <div className="glass-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>

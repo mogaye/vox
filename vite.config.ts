@@ -3,13 +3,15 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  base: './',
+  base: process.env.ELECTRON_BUILD === '1' ? './' : '/',
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    cssTarget: ['chrome95', 'safari14', 'firefox95'],
   },
   server: {
-    port: 5173,
-    strictPort: true,
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
   },
 });

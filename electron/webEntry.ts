@@ -29,7 +29,8 @@ const db = new LibraryDatabase(dbPath);
 const vox = new VoxSocialService(db.getConnection(), voxMediaDir);
 const srv = new VoxWebServer(db, vox, distDir, voxMediaDir, artworkCacheDir, transcodeCacheDir);
 
-const port = Number(process.env.PORT || 4310);
-srv.start(port).then((bound) => {
-  console.log(`VOX Web Server actif sur http://127.0.0.1:${bound}`);
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST || '0.0.0.0';
+srv.start(port, host).then((bound) => {
+  console.log(`VOX Web Server actif sur http://${host}:${bound}`);
 });

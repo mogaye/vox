@@ -19,6 +19,8 @@ import type {
 import { getVoxClient } from '../api/client';
 import { VoxAvatar, VoxEmptyIllustration, VoxWelcomeIllustration } from '../components/VoxGraphics';
 import { VoxPostCard } from '../components/VoxPostCard';
+import { MobileFeedView } from '../components/MobileFeedView';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 interface VoxFeedPageProps {
   posts: VoxPost[];
@@ -80,9 +82,44 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
   onToast,
 }) => {
   const client = getVoxClient();
+  const isMobile = useIsMobile();
   const [quickText, setQuickText] = useState('');
   const [quickVisibility, setQuickVisibility] = useState<VoxVisibility>('public');
   const [sendingQuick, setSendingQuick] = useState(false);
+
+  if (isMobile) {
+    return (
+      <MobileFeedView
+        posts={posts}
+        drafts={drafts}
+        knownUsers={knownUsers}
+        loading={loading}
+        activeTab={activeTab}
+        showDrafts={showDrafts}
+        currentUser={currentUser}
+        token={token}
+        webUrl={webUrl}
+        socialAudioActiveId={socialAudioActiveId}
+        socialAudioPlaying={socialAudioPlaying}
+        socialAudioTime={socialAudioTime}
+        socialAudioDuration={socialAudioDuration}
+        collections={collections}
+        conversations={conversations}
+        onChangeTab={onChangeTab}
+        onToggleDrafts={onToggleDrafts}
+        onOpenComposer={onOpenComposer}
+        onOpenAuth={onOpenAuth}
+        onToggleSocialAudio={onToggleSocialAudio}
+        onOpenAuthor={onOpenAuthor}
+        onOpenHandle={onOpenHandle}
+        onOpenTag={onOpenTag}
+        onOpenPost={onOpenPost}
+        onOpenDiscover={onOpenDiscover}
+        onPostMutated={onPostMutated}
+        onToast={onToast}
+      />
+    );
+  }
 
   const tabs: { id: 'for_you' | 'following' | 'trending' | 'world'; label: string }[] = [
     { id: 'for_you', label: 'Pour toi' },

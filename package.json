@@ -5,10 +5,12 @@
   "type": "module",
   "main": "dist-electron/electron/main.js",
   "scripts": {
+    "dev": "npm run build && node dist-electron/electron/webEntry.js",
     "build:electron": "tsc -p tsconfig.main.json",
     "build:web": "vite build",
     "build": "npm run build:electron && npm run build:web",
-    "start": "npm run build && electron .",
+    "start": "node dist-electron/electron/webEntry.js",
+    "start:electron": "npm run build && electron .",
     "web": "npm run build && node dist-electron/electron/webEntry.js",
     "seed:demo": "node scripts/seed_demo.mjs",
     "test": "vitest run",

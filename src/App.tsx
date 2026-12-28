@@ -72,6 +72,9 @@ import { VoxAdminPage } from './pages/VoxAdminPage';
 import { VoxPostDetailPage } from './pages/VoxPostDetailPage';
 import { VoxHelpPage, VoxLegalPage, VoxNotFoundPage, VoxStatsPage, VoxTagPage } from './pages/VoxExtraPages';
 import { VoxRightRail } from './components/VoxRightRail';
+import { MobileHeader } from './components/MobileHeader';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { useIsMobile } from './hooks/useIsMobile';
 import { HomePage } from './pages/HomePage';
 import { AllAudiosPage } from './pages/AllAudiosPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
@@ -131,6 +134,7 @@ function loadSavedTheme(): 'dark' | 'light' {
 
 export const App: React.FC = () => {
   const client = getVoxClient();
+  const isMobile = useIsMobile();
 
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<AppSettings>({
@@ -767,7 +771,7 @@ export const App: React.FC = () => {
       <div className="vox-ambient-veil" aria-hidden="true" />
 
       {!player.expanded && (
-        <div className="app-shell">
+        <div className={`app-shell ${isMobile ? 'vox-mobile-shell' : ''}`}>
           <div className="app-workspace">
             {/* ZONE 1 : BARRE LATÉRALE GAUCHE (VOX d'abord, Mon Audio Local en secondaire) */}
             <Sidebar
@@ -803,6 +807,33 @@ export const App: React.FC = () => {
 
             {/* ZONE 2 : CONTENU CENTRAL VOX & AUDIO */}
             <main className="main-content">
+              {isMobile ? (
+                <MobileHeader
+                  activePage={activePage}
+                  isLocalSection={isLocalSection}
+                  canGoBack={navIndex > 0 || lyricsTheaterOpen}
+                  currentUser={currentUser}
+                  uiTheme={uiTheme}
+                  unreadNotifications={unreadNotifications}
+                  searchValue={isLocalSection ? filters.searchQuery : voxSearchInput}
+                  onSearchChange={(val) => {
+                    if (isLocalSection) {
+                      setFilters((prev) => ({ ...prev, searchQuery: val }));
+                    } else {
+                      setVoxSearchInput(val);
+                    }
+                  }}
+                  onSearchSubmit={(val) => {
+                    if (!isLocalSection) {
+                      openRoute({ page: 'vox_search', searchQuery: val });
+                    }
+                  }}
+                  onBack={goBack}
+                  onNavigate={navigateTo}
+                  onToggleTheme={() => setUiTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                  onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                />
+              ) : (
               <header className="global-topbar">
                 <div className="topbar-left">
                   <button
@@ -1075,6 +1106,7 @@ export const App: React.FC = () => {
                   )}
                 </div>
               </header>
+              )}
 
               <ScanProgressBanner
                 progress={scanProgress}
@@ -1606,52 +1638,18 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          {/* BARRE NAVIGATION MOBILE RESPONSIVE (< 600px : 5 actions exactes + masquage au scroll) */}
-          <nav
-            className={`mobile-bottom-nav ${mobileNavHidden ? 'nav-hidden-down' : ''}`}
-            aria-label="Navigation mobile VOX"
-          >
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost ${activePage === 'vox_feed' ? 'active' : ''}`}
-              onClick={() => navigateTo('vox_feed')}
-              title="Accueil VOX"
-            >
-              <Globe2 size={18} color={activePage === 'vox_feed' ? '#20D9FF' : undefined} />
-            </button>
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost ${activePage === 'vox_discover' || activePage === 'vox_search' ? 'active' : ''}`}
-              onClick={() => navigateTo('vox_discover')}
-              title="Recherche & Découvrir"
-            >
-              <Compass size={18} color={activePage === 'vox_discover' || activePage === 'vox_search' ? '#20D9FF' : undefined} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-icon"
-              onClick={() => handleOpenComposer('text')}
-              title="Publier sur VOX"
-            >
-              <Feather size={17} />
-            </button>
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost ${activePage === 'vox_messages' ? 'active' : ''}`}
-              onClick={() => navigateTo('vox_messages')}
-              title="Messages"
-            >
-              <MessageCircle size={18} color={activePage === 'vox_messages' ? '#20D9FF' : undefined} />
-            </button>
-            <button
-              type="button"
-              className={`btn btn-icon btn-ghost ${activePage === 'vox_profile' ? 'active' : ''}`}
-              onClick={() => (currentUser ? navigateTo('vox_profile') : setAuthModalMode('login'))}
-              title="Profil VOX"
-            >
-              <User size={18} color={activePage === 'vox_profile' ? '#20D9FF' : undefined} />
-            </button>
-          </nav>
+          {/* BARRE NAVIGATION MOBILE DÉDIÉE (< 768px : 5 actions avec bouton + central flottant) */}
+          {isMobile && (
+            <MobileBottomNav
+              activePage={activePage}
+              hidden={mobileNavHidden}
+              currentUser={currentUser}
+              unreadMessages={unreadMessages}
+              onNavigate={navigateTo}
+              onOpenComposer={() => handleOpenComposer('text')}
+              onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+            />
+          )}
 
           {/* NOUVEAU MINI-LECTEUR FLOTTANT SECONDAIRE DÉPLAÇABLE */}
           <FloatingMiniPlayer
@@ -1903,14 +1901,23 @@ export const App: React.FC = () => {
         <div
           style={{
             position: 'fixed',
-            bottom: activeMiniMedia && miniPlayerMode !== 'hidden' ? 110 : 24,
-            left: 24,
+            bottom: isMobile
+              ? activeMiniMedia && miniPlayerMode !== 'hidden'
+                ? 168
+                : 94
+              : activeMiniMedia && miniPlayerMode !== 'hidden'
+                ? 110
+                : 24,
+            left: isMobile ? 16 : 24,
+            right: isMobile ? 16 : undefined,
             zIndex: 95,
             background: 'rgba(18, 18, 29, 0.96)',
             border: '1px solid rgba(32, 217, 255, 0.45)',
             borderRadius: 12,
             padding: '10px 16px',
             fontSize: 13,
+            color: '#FFFFFF',
+            textAlign: isMobile ? 'center' : 'left',
             boxShadow: '0 12px 32px rgba(0,0,0,0.6)',
           }}
         >
