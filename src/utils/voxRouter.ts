@@ -1,0 +1,164 @@
+import type { AppPage } from '../types/audio';
+
+export interface VoxRouteState {
+  page: AppPage;
+  postId?: string | null;
+  profileHandle?: string | null;
+  profileUserId?: string | null;
+  tagName?: string | null;
+  conversationId?: string | null;
+  searchQuery?: string;
+}
+
+const LOCAL_PAGE_TO_PATH: Partial<Record<AppPage, string>> = {
+  home: '/audio',
+  all: '/audio/tous',
+  playlists: '/audio/playlists',
+  categories: '/audio/categories',
+  favorites: '/audio/favoris',
+  recent: '/audio/recents',
+  history: '/audio/historique',
+  transcriptions: '/audio/transcriptions',
+  folders: '/audio/dossiers',
+  storage: '/audio/stockage',
+};
+
+const PATH_TO_LOCAL_PAGE: Record<string, AppPage> = Object.fromEntries(
+  Object.entries(LOCAL_PAGE_TO_PATH).map(([k, v]) => [v as string, k as AppPage])
+);
+
+export function routeToPath(route: VoxRouteState): string {
+  switch (route.page) {
+    case 'vox_vitrine':
+      return '/vitrine';
+    case 'vox_feed':
+      return '/accueil';
+    case 'vox_discover':
+      return '/explorer';
+    case 'vox_search':
+      return route.searchQuery ? `/recherche?q=${encodeURIComponent(route.searchQuery)}` : '/recherche';
+    case 'vox_tag':
+      return `/tag/${encodeURIComponent(route.tagName || 'vox')}`;
+    case 'vox_post':
+      return `/p/${encodeURIComponent(route.postId || '')}`;
+    case 'vox_profile':
+      return route.profileHandle
+        ? `/u/${encodeURIComponent(route.profileHandle)}`
+        : route.profileUserId
+          ? `/u/id/${encodeURIComponent(route.profileUserId)}`
+          : '/profil';
+    case 'vox_collections':
+      return '/enregistres';
+    case 'vox_stats':
+      return '/statistiques';
+    case 'vox_messages':
+      return route.conversationId ? `/messages/${encodeURIComponent(route.conversationId)}` : '/messages';
+    case 'vox_notifications':
+      return '/notifications';
+    case 'vox_admin':
+      return '/admin';
+    case 'vox_legal':
+      return '/legal';
+    case 'vox_help':
+      return '/aide';
+    case 'vox_not_found':
+      return '/introuvable';
+    case 'settings':
+      return '/reglages';
+    default:
+      return LOCAL_PAGE_TO_PATH[route.page] ?? '/accueil';
+  }
+}
+
+export function parseRouteFromLocation(loc: Location = window.location): VoxRouteState {
+  // En mode Electron (file://), les routes sont persistées dans location.hash (#/p/...)
+  const rawSource =
+    loc.protocol === 'file:'
+      ? (loc.hash.startsWith('#') ? loc.hash.slice(1) : '/accueil') || '/accueil'
+      : `${loc.pathname}${loc.search}`;
+
+  // Compatibilité avec anciens liens ?post=...
+  const url = new URL(rawSource.startsWith('/') ? rawSource : `/${rawSource}`, 'http://vox.local');
+  const legacyPost = url.searchParams.get('post');
+  if (legacyPost) {
+    return { page: 'vox_post', postId: legacyPost };
+  }
+
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+
+  if (p === '/') return { page: 'vox_feed' };
+  if (p === '/vitrine') return { page: 'vox_vitrine' };
+  if (p === '/accueil') return { page: 'vox_feed' };
+  if (p === '/explorer') return { page: 'vox_discover' };
+  if (p === '/recherche') return { page: 'vox_search', searchQuery: url.searchParams.get('q') ?? '' };
+  if (p === '/enregistres') return { page: 'vox_collections' };
+  if (p === '/statistiques') return { page: 'vox_stats' };
+  if (p === '/notifications') return { page: 'vox_notifications' };
+  if (p === '/admin' || p === '/moderation') return { page: 'vox_admin' };
+  if (p === '/reglages') return { page: 'settings' };
+  if (p === '/legal') return { page: 'vox_legal' };
+  if (p === '/aide') return { page: 'vox_help' };
+  if (p === '/profil') return { page: 'vox_profile' };
+
+  if (p.startsWith('/tag/')) {
+    return { page: 'vox_tag', tagName: decodeURIComponent(p.slice('/tag/'.length)) };
+  }
+  if (p.startsWith('/p/')) {
+    return { page: 'vox_post', postId: decodeURIComponent(p.slice('/p/'.length)) };
+  }
+  if (p.startsWith('/u/id/')) {
+    return { page: 'vox_profile', profileUserId: decodeURIComponent(p.slice('/u/id/'.length)) };
+  }
+  if (p.startsWith('/u/')) {
+    return { page: 'vox_profile', profileHandle: decodeURIComponent(p.slice('/u/'.length)) };
+  }
+  if (p === '/messages') {
+    return { page: 'vox_messages' };
+  }
+  if (p.startsWith('/messages/')) {
+    return { page: 'vox_messages', conversationId: decodeURIComponent(p.slice('/messages/'.length)) };
+  }
+  if (PATH_TO_LOCAL_PAGE[p]) {
+    return { page: PATH_TO_LOCAL_PAGE[p] };
+  }
+
+  return { page: 'vox_not_found' };
+}
+
+export function buildVoxShareUrl(webBaseUrl: string | null, route: VoxRouteState): string {
+  const origin =
+    window.location.protocol === 'file:'
+      ? webBaseUrl || 'http://127.0.0.1:4310'
+      : window.location.origin;
+  return `${origin.replace(/\/+$/, '')}${routeToPath(route)}`;
+}
+
+export function syncBrowserHistory(route: VoxRouteState, replace = false): void {
+  const pathStr = routeToPath(route);
+  if (window.location.protocol === 'file:') {
+    const nextHash = `#${pathStr}`;
+    if (window.location.hash !== nextHash) {
+      if (replace) window.history.replaceState(route, '', nextHash);
+      else window.history.pushState(route, '', nextHash);
+    }
+  } else {
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== pathStr) {
+      if (replace) window.history.replaceState(route, '', pathStr);
+      else window.history.pushState(route, '', pathStr);
+    }
+  }
+}
+
+export function runWithViewTransition(updateDom: () => void): void {
+  const reduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
+  if (!reduced && typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(updateDom);
+  } else {
+    updateDom();
+  }
+}

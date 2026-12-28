@@ -147,7 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <VoxLogo size={36} showText={false} />
           {!collapsed && (
-            <div>
+            <div className="nav-hide-tablet">
               <div className="brand-title" style={{ letterSpacing: '0.06em' }}>
                 VOX
               </div>
@@ -193,10 +193,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         title="Publier sur VOX"
       >
         <Feather size={16} />
-        {!collapsed && <span>Publier sur VOX</span>}
+        {!collapsed && <span className="nav-hide-tablet">Publier sur VOX</span>}
       </button>
 
-      {!collapsed && <div className="nav-section-label">Réseau social</div>}
+      {!collapsed && <div className="nav-section-label nav-hide-tablet">Réseau social</div>}
       <nav className="nav-list" style={{ width: '100%' }}>
         {socialNav.map((item) => (
           <button
@@ -204,11 +204,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             data-testid={`nav-${item.id}`}
             className={`nav-item ${activePage === item.id ? 'active' : ''}`}
             onClick={() => onNavigate(item.id)}
-            title={collapsed ? item.label : undefined}
+            title={item.label}
           >
             {item.icon}
-            {!collapsed && <span>{item.label}</span>}
-            {!collapsed && item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
+            {!collapsed && <span className="nav-hide-tablet">{item.label}</span>}
+            {!collapsed && item.badge !== undefined && <span className="nav-badge nav-hide-tablet">{item.badge}</span>}
           </button>
         ))}
 
@@ -230,10 +230,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
               <Music2 size={16} color={isLocalPage ? '#20D9FF' : '#a78bfa'} />
-              {!collapsed && <span style={{ fontSize: 12.5, fontWeight: 700 }}>Mon Audio Local</span>}
+              {!collapsed && <span className="nav-hide-tablet" style={{ fontSize: 12.5, fontWeight: 700 }}>Mon Audio Local</span>}
             </span>
             {!collapsed && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span className="nav-hide-tablet" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {totalTracks > 0 && <span className="nav-badge">{totalTracks}</span>}
                 {localExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </span>

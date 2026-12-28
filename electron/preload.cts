@@ -151,6 +151,18 @@ const api = {
     ipcRenderer.invoke('vox:listUsers', token, query),
   voxGetUser: (token: string | null, userId: string) =>
     ipcRenderer.invoke('vox:getUser', token, userId),
+  voxGetUserByHandle: (token: string | null, handle: string) =>
+    ipcRenderer.invoke('vox:getUserByHandle', token, handle),
+  voxListFollowers: (token: string | null, userId: string) =>
+    ipcRenderer.invoke('vox:listFollowers', token, userId),
+  voxListFollowing: (token: string | null, userId: string) =>
+    ipcRenderer.invoke('vox:listFollowing', token, userId),
+  voxListBlockedUsers: (token: string) =>
+    ipcRenderer.invoke('vox:listBlockedUsers', token),
+  voxGetPost: (token: string | null, postId: string) =>
+    ipcRenderer.invoke('vox:getPost', token, postId),
+  voxGetPersonalStats: (token: string) =>
+    ipcRenderer.invoke('vox:getPersonalStats', token),
   voxUpdateProfile: (
     token: string,
     patch: {

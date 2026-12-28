@@ -22,6 +22,7 @@ import type {
   VoxConversation,
   VoxMessage,
   VoxNotification,
+  VoxPersonalStats,
   VoxPost,
   VoxPostKind,
   VoxPostMedia,
@@ -135,6 +136,12 @@ export interface AetherAPI {
 
   voxListUsers: (token: string | null, query?: string) => Promise<VoxUser[]>;
   voxGetUser: (token: string | null, userId: string) => Promise<VoxUser | null>;
+  voxGetUserByHandle: (token: string | null, handle: string) => Promise<VoxUser | null>;
+  voxListFollowers: (token: string | null, userId: string) => Promise<VoxUser[]>;
+  voxListFollowing: (token: string | null, userId: string) => Promise<VoxUser[]>;
+  voxListBlockedUsers: (token: string) => Promise<VoxUser[]>;
+  voxGetPost: (token: string | null, postId: string) => Promise<VoxPost | null>;
+  voxGetPersonalStats: (token: string) => Promise<VoxPersonalStats>;
   voxUpdateProfile: (
     token: string,
     patch: {

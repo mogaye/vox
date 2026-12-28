@@ -8,8 +8,10 @@ import { VoxPostCard } from '../components/VoxPostCard';
 
 interface VoxDiscoverPageProps {
   initialQuery?: string;
+  mode?: 'discover' | 'search';
   currentUser: VoxUser | null;
   token: string | null;
+  webUrl?: string | null;
   socialAudioActiveId: string | null;
   socialAudioPlaying: boolean;
   socialAudioTime: number;
@@ -18,6 +20,10 @@ interface VoxDiscoverPageProps {
   conversations: VoxConversation[];
   onToggleSocialAudio: (post: VoxPost) => void;
   onOpenAuthor: (userId: string) => void;
+  onOpenHandle: (handle: string) => void;
+  onOpenTag: (tag: string) => void;
+  onOpenPost: (postId: string) => void;
+  onEditPost: (post: VoxPost) => void;
   onRequireAuth: () => void;
   onPostMutated: () => void;
   onToast: (msg: string) => void;
@@ -25,8 +31,10 @@ interface VoxDiscoverPageProps {
 
 export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
   initialQuery = '',
+  mode = 'discover',
   currentUser,
   token,
+  webUrl = null,
   socialAudioActiveId,
   socialAudioPlaying,
   socialAudioTime,
@@ -35,12 +43,17 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
   conversations,
   onToggleSocialAudio,
   onOpenAuthor,
+  onOpenHandle,
+  onOpenTag,
+  onOpenPost,
+  onEditPost,
   onRequireAuth,
   onPostMutated,
   onToast,
 }) => {
   const client = getVoxClient();
   const [query, setQuery] = useState(initialQuery);
+  const [radarTab, setRadarTab] = useState<'all' | 'people' | 'posts' | 'tags'>('all');
 
   useEffect(() => {
     if (initialQuery !== undefined && initialQuery !== '') {
@@ -83,14 +96,34 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
     .slice(0, 10);
 
   return (
-    <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="vox-page-enter" style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
         <h1 style={{ margin: 0, fontSize: 22, display: 'flex', alignItems: 'center', gap: 9 }}>
-          <Compass size={22} color="#20D9FF" /> Découverte & Exploration VOX
+          <Compass size={22} color="#20D9FF" />{' '}
+          {mode === 'search' ? 'Recherche globale VOX (Radar)' : 'Découverte & Mosaïque VOX'}
         </h1>
-        <p style={{ margin: '4px 0 0', fontSize: 13.5, color: '#A5A5B8' }}>
-          Explorez les créateurs, photographies, posters, textes, audios et podcasts de la communauté.
+        <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--text-secondary)' }}>
+          Explorez les créateurs, photographies, posters, textes, audios et sujets #tendances de la communauté.
         </p>
+      </div>
+
+      {/* Onglets Radar */}
+      <div className="vox-tabs-bar">
+        {[
+          { id: 'all', label: 'Tout' },
+          { id: 'people', label: `Personnes (${users.length})` },
+          { id: 'posts', label: `Publications (${posts.length})` },
+          { id: 'tags', label: `Sujets # (${trendingTags.length})` },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`vox-tab ${radarTab === t.id ? 'active' : ''}`}
+            onClick={() => setRadarTab(t.id as typeof radarTab)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {/* Recherche globale & filtres */}
@@ -156,7 +189,7 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
                 key={tag}
                 className="btn"
                 style={{ padding: '3px 10px', fontSize: 12 }}
-                onClick={() => setQuery(tag)}
+                onClick={() => onOpenTag(tag)}
               >
                 #{tag} ({cnt})
               </button>
@@ -166,6 +199,7 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
       </div>
 
       {/* Créateurs inscrits */}
+      {(radarTab === 'all' || radarTab === 'people') && (
       <section>
         <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>Créateurs & Membres ({users.length})</h2>
         {users.length === 0 ? (
@@ -216,8 +250,10 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* Publications filtrées */}
+      {(radarTab === 'all' || radarTab === 'posts') && (
       <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <h2 style={{ margin: 0, fontSize: 16 }}>Publications ({posts.length})</h2>
         {posts.length === 0 ? (
@@ -231,6 +267,7 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
               post={p}
               currentUser={currentUser}
               token={token}
+              webUrl={webUrl}
               socialAudioActiveId={socialAudioActiveId}
               socialAudioPlaying={socialAudioPlaying}
               socialAudioTime={socialAudioTime}
@@ -239,6 +276,10 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
               conversations={conversations}
               onToggleSocialAudio={onToggleSocialAudio}
               onOpenAuthor={onOpenAuthor}
+              onOpenHandle={onOpenHandle}
+              onOpenTag={onOpenTag}
+              onOpenPost={onOpenPost}
+              onEditPost={onEditPost}
               onRequireAuth={onRequireAuth}
               onPostMutated={() => {
                 load();
@@ -249,6 +290,7 @@ export const VoxDiscoverPage: React.FC<VoxDiscoverPageProps> = ({
           ))
         )}
       </section>
+      )}
     </div>
   );
 };

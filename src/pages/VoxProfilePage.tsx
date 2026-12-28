@@ -1,30 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bookmark,
   Camera,
   Edit3,
   Globe,
+  Link2,
   ListMusic,
   MapPin,
   MessageSquare,
-  Play,
   Plus,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type { Playlist } from '../types/audio';
 import type { VoxCollection, VoxConversation, VoxPost, VoxUser } from '../types/vox';
 import { getVoxClient } from '../api/client';
 import { formatDurationLong, getVoxMediaUrl } from '../utils/format';
+import { buildVoxShareUrl } from '../utils/voxRouter';
 import { VoxAvatar, VoxEmptyIllustration } from '../components/VoxGraphics';
 import { VoxPostCard } from '../components/VoxPostCard';
 
 interface VoxProfilePageProps {
   profileUserId: string | null;
+  profileHandle?: string | null;
   initialTab?: ProfileTab;
   currentUser: VoxUser | null;
   token: string | null;
+  webUrl?: string | null;
   playlists: Playlist[];
   collections: VoxCollection[];
   conversations: VoxConversation[];
@@ -34,6 +39,11 @@ interface VoxProfilePageProps {
   socialAudioDuration: number;
   onToggleSocialAudio: (post: VoxPost) => void;
   onOpenAuthor: (userId: string) => void;
+  onOpenHandle: (handle: string) => void;
+  onOpenTag: (tag: string) => void;
+  onOpenPost: (postId: string) => void;
+  onEditPost: (post: VoxPost) => void;
+  onOpenStats: () => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onStartDmWith: (userId: string) => Promise<void>;
   onOpenPlaylist: (playlistId: string) => void;
@@ -46,9 +56,11 @@ type ProfileTab = 'posts' | 'photos' | 'posters' | 'audios' | 'favorites' | 'pla
 
 export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   profileUserId,
+  profileHandle = null,
   initialTab = 'posts',
   currentUser,
   token,
+  webUrl = null,
   playlists,
   collections,
   conversations,
@@ -58,6 +70,11 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   socialAudioDuration,
   onToggleSocialAudio,
   onOpenAuthor,
+  onOpenHandle,
+  onOpenTag,
+  onOpenPost,
+  onEditPost,
+  onOpenStats,
   onOpenAuth,
   onStartDmWith,
   onOpenPlaylist,
@@ -66,7 +83,7 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   onToast,
 }) => {
   const client = getVoxClient();
-  const targetId = profileUserId ?? currentUser?.id ?? null;
+  const targetId = profileUserId ?? (!profileHandle ? currentUser?.id ?? null : null);
 
   const [profile, setProfile] = useState<VoxUser | null>(null);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
@@ -75,7 +92,12 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>('');
   const [newCollectionName, setNewCollectionName] = useState('');
 
-  // Édition de profil
+  // Modale Cercle (Abonnés & Abonnements cliquables)
+  const [cercleModal, setCercleModal] = useState<'followers' | 'following' | null>(null);
+  const [cercleList, setCercleList] = useState<VoxUser[]>([]);
+  const [cercleSearch, setCercleSearch] = useState('');
+
+  // Édition de profil (Miroir)
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editBio, setEditBio] = useState('');
@@ -88,33 +110,50 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = async () => {
-    if (!targetId) {
+    const resolvedUser = profileHandle
+      ? await client.voxGetUserByHandle(token, profileHandle)
+      : targetId
+        ? await client.voxGetUser(token, targetId)
+        : null;
+    if (!resolvedUser) {
       setProfile(null);
       setPosts([]);
       return;
     }
-    const [u, authorPosts] = await Promise.all([
-      client.voxGetUser(token, targetId),
-      client.voxListFeed(token, { tab: 'world', authorId: targetId, status: 'published' }),
-    ]);
-    setProfile(u);
+    const authorPosts = await client.voxListFeed(token, {
+      tab: 'world',
+      authorId: resolvedUser.id,
+      status: 'published',
+    });
+    setProfile(resolvedUser);
     setPosts(authorPosts);
 
-    if (token && currentUser && targetId === currentUser.id) {
+    if (token && currentUser && resolvedUser.id === currentUser.id) {
       const fav = await client.voxGetCollectionPosts(token, selectedCollectionId || undefined);
       setSavedPosts(fav);
     }
   };
 
+  const openCercle = async (kind: 'followers' | 'following') => {
+    if (!profile) return;
+    setCercleModal(kind);
+    setCercleSearch('');
+    const list =
+      kind === 'followers'
+        ? await client.voxListFollowers(token, profile.id)
+        : await client.voxListFollowing(token, profile.id);
+    setCercleList(list);
+  };
+
   useEffect(() => {
     setTab(initialTab);
-  }, [initialTab, profileUserId]);
+  }, [initialTab, profileUserId, profileHandle]);
 
   useEffect(() => {
     loadData();
-  }, [targetId, token, selectedCollectionId]);
+  }, [targetId, profileHandle, token, selectedCollectionId]);
 
-  if (!targetId || !profile) {
+  if (!profile) {
     return (
       <div className="vox-feed-column">
         <div className="glass-card" style={{ padding: 42, textAlign: 'center' }}>
@@ -166,22 +205,43 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
         <div style={{ padding: '0 22px 20px', marginTop: -38 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
             <VoxAvatar name={profile.displayName} avatarPath={profile.avatarPath} size={84} />
-            <div style={{ display: 'flex', gap: 8, paddingTop: 44 }}>
+            <div style={{ display: 'flex', gap: 8, paddingTop: 44, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  const link = buildVoxShareUrl(webUrl, { page: 'vox_profile', profileHandle: profile.handle });
+                  try {
+                    await navigator.clipboard.writeText(link);
+                    onToast(`Lien du profil copié : ${link}`);
+                  } catch {
+                    onToast(link);
+                  }
+                }}
+                title="Copier le lien du profil"
+              >
+                <Link2 size={14} /> /u/{profile.handle}
+              </button>
               {isMe ? (
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setEditName(profile.displayName);
-                    setEditBio(profile.bio);
-                    setEditCountry(profile.country);
-                    setEditLang(profile.language);
-                    setEditAvatar(null);
-                    setEditCover(null);
-                    setEditing(true);
-                  }}
-                >
-                  <Edit3 size={14} /> Modifier le profil
-                </button>
+                <>
+                  <button type="button" className="btn" onClick={onOpenStats}>
+                    <BarChart3 size={14} /> Statistiques
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setEditName(profile.displayName);
+                      setEditBio(profile.bio);
+                      setEditCountry(profile.country);
+                      setEditLang(profile.language);
+                      setEditAvatar(null);
+                      setEditCover(null);
+                      setEditing(true);
+                    }}
+                  >
+                    <Edit3 size={14} /> Modifier le profil
+                  </button>
+                </>
               ) : (
                 <>
                   <button
@@ -223,14 +283,24 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
                   <Globe size={13} /> {profile.language.toUpperCase()}
                 </span>
               )}
+              <button
+                type="button"
+                className="vox-inline-link"
+                style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 400 }}
+                onClick={() => openCercle('followers')}
+              >
+                <strong style={{ color: 'var(--text-primary)' }}>{profile.followersCount ?? 0}</strong> abonnés
+              </button>
+              <button
+                type="button"
+                className="vox-inline-link"
+                style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 400 }}
+                onClick={() => openCercle('following')}
+              >
+                <strong style={{ color: 'var(--text-primary)' }}>{profile.followingCount ?? 0}</strong> abonnements
+              </button>
               <span>
-                <strong style={{ color: '#fff' }}>{profile.followersCount ?? 0}</strong> abonnés
-              </span>
-              <span>
-                <strong style={{ color: '#fff' }}>{profile.followingCount ?? 0}</strong> abonnements
-              </span>
-              <span>
-                <strong style={{ color: '#fff' }}>{profile.postsCount ?? posts.length}</strong> publications
+                <strong style={{ color: 'var(--text-primary)' }}>{profile.postsCount ?? posts.length}</strong> publications
               </span>
             </div>
           </div>
@@ -315,6 +385,7 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
                 post={p}
                 currentUser={currentUser}
                 token={token}
+                webUrl={webUrl}
                 socialAudioActiveId={socialAudioActiveId}
                 socialAudioPlaying={socialAudioPlaying}
                 socialAudioTime={socialAudioTime}
@@ -323,6 +394,10 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
                 conversations={conversations}
                 onToggleSocialAudio={onToggleSocialAudio}
                 onOpenAuthor={onOpenAuthor}
+                onOpenHandle={onOpenHandle}
+                onOpenTag={onOpenTag}
+                onOpenPost={onOpenPost}
+                onEditPost={onEditPost}
                 onRequireAuth={() => onOpenAuth('login')}
                 onPostMutated={() => {
                   loadData();
@@ -366,6 +441,7 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
               post={p}
               currentUser={currentUser}
               token={token}
+              webUrl={webUrl}
               socialAudioActiveId={socialAudioActiveId}
               socialAudioPlaying={socialAudioPlaying}
               socialAudioTime={socialAudioTime}
@@ -374,6 +450,10 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
               conversations={conversations}
               onToggleSocialAudio={onToggleSocialAudio}
               onOpenAuthor={onOpenAuthor}
+              onOpenHandle={onOpenHandle}
+              onOpenTag={onOpenTag}
+              onOpenPost={onOpenPost}
+              onEditPost={onEditPost}
               onRequireAuth={() => onOpenAuth('login')}
               onPostMutated={() => {
                 loadData();
@@ -385,16 +465,109 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
         </div>
       )}
 
-      {/* Modale d'édition du profil */}
+      {/* Modale Cercle : Abonnés & Abonnements cliquables */}
+      {cercleModal && (
+        <div className="modal-backdrop" onClick={() => setCercleModal(null)}>
+          <div className="modal-panel" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Users size={18} color="#20D9FF" /> Cercle — @{profile.handle}
+              </h3>
+              <button className="btn btn-icon btn-ghost" onClick={() => setCercleModal(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+              <button
+                type="button"
+                className={`btn ${cercleModal === 'followers' ? 'btn-primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => openCercle('followers')}
+              >
+                Abonnés ({profile.followersCount ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`btn ${cercleModal === 'following' ? 'btn-primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => openCercle('following')}
+              >
+                Abonnements ({profile.followingCount ?? 0})
+              </button>
+            </div>
+            <input
+              className="select-input"
+              style={{ width: '100%', marginBottom: 10 }}
+              placeholder="Filtrer par nom ou @pseudo…"
+              value={cercleSearch}
+              onChange={(e) => setCercleSearch(e.target.value)}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 340, overflowY: 'auto' }}>
+              {cercleList
+                .filter(
+                  (u) =>
+                    !cercleSearch.trim() ||
+                    u.displayName.toLowerCase().includes(cercleSearch.toLowerCase()) ||
+                    u.handle.toLowerCase().includes(cercleSearch.toLowerCase())
+                )
+                .map((u) => (
+                  <div
+                    key={u.id}
+                    className="glass-card"
+                    style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCercleModal(null);
+                        onOpenHandle(u.handle);
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'none', border: 'none', padding: 0, textAlign: 'left' }}
+                    >
+                      <VoxAvatar name={u.displayName} avatarPath={u.avatarPath} size={34} />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{u.displayName}</div>
+                        <div style={{ fontSize: 11.5, color: '#20D9FF' }}>@{u.handle}</div>
+                      </div>
+                    </button>
+                    {currentUser && currentUser.id !== u.id && (
+                      <button
+                        type="button"
+                        className={`btn ${u.isFollowing ? '' : 'btn-primary'}`}
+                        style={{ padding: '4px 10px', fontSize: 11.5 }}
+                        onClick={async () => {
+                          if (!token) return;
+                          await client.voxToggleFollow(token, u.id);
+                          await openCercle(cercleModal);
+                          await loadData();
+                        }}
+                      >
+                        {u.isFollowing ? 'Suivi' : 'Suivre'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              {cercleList.length === 0 && (
+                <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 20, fontSize: 13 }}>
+                  Aucun compte dans cette liste pour le moment.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modale d'édition du profil (Miroir avec aperçu en direct) */}
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(false)}>
-          <div className="modal-panel" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0 }}>Modifier mon profil VOX</h3>
+              <h3 style={{ margin: 0 }}>Miroir — Modifier mon profil VOX</h3>
               <button className="btn btn-icon btn-ghost" onClick={() => setEditing(false)}>
                 <X size={16} />
               </button>
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 16 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button className="btn" onClick={() => avatarInputRef.current?.click()}>
@@ -481,6 +654,40 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
                   Enregistrer
                 </button>
               </div>
+            </div>
+
+            {/* Aperçu en direct Miroir */}
+            <div className="glass-card" style={{ padding: 14, alignSelf: 'start' }}>
+              <div style={{ fontSize: 11.5, color: '#20D9FF', fontWeight: 700, marginBottom: 8 }}>
+                APERÇU EN DIRECT
+              </div>
+              <div
+                style={{
+                  height: 82,
+                  borderRadius: 10,
+                  background: editCover
+                    ? `url(${editCover}) center/cover no-repeat`
+                    : coverUrl
+                      ? `url(${coverUrl}) center/cover no-repeat`
+                      : 'linear-gradient(135deg, #12121D, #852BFF 60%, #20D9FF)',
+                }}
+              />
+              <div style={{ marginTop: -22, paddingLeft: 10 }}>
+                <VoxAvatar
+                  name={editName || profile.displayName}
+                  avatarPath={editAvatar ? null : profile.avatarPath}
+                  size={48}
+                />
+                <div style={{ fontWeight: 800, marginTop: 6 }}>{editName || profile.displayName}</div>
+                <div style={{ fontSize: 12, color: '#20D9FF' }}>@{profile.handle}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  {editBio || 'Aucune biographie.'}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>
+                  {editCountry || 'International'} · {editLang.toUpperCase()}
+                </div>
+              </div>
+            </div>
             </div>
           </div>
         </div>

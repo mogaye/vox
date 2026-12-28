@@ -15,9 +15,10 @@ import type {
   StorageStats,
   TranscriptionModelStatus,
 } from '../types/audio';
+import type { VoxUser } from '../types/vox';
 import { CATEGORY_LABELS } from '../types/audio';
 import { formatBytes, formatDurationLong, getDisplayTitle } from '../utils/format';
-import { getVoxClient } from '../api/client';
+import { getStoredToken, getVoxClient } from '../api/client';
 
 export const StoragePage: React.FC<{
   onRevealInFolder: (trackId: string) => void;
@@ -206,13 +207,16 @@ export const StoragePage: React.FC<{
 
 export const SettingsPage: React.FC<{
   settings: AppSettings;
+  theme?: 'dark' | 'light';
+  onChangeTheme?: (t: 'dark' | 'light') => void;
   onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
-}> = ({ settings, onUpdateSettings }) => {
+}> = ({ settings, theme = 'dark', onChangeTheme, onUpdateSettings }) => {
   const [modelStatus, setModelStatus] = useState<TranscriptionModelStatus | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const [webUrl, setWebUrl] = useState<string | null>(null);
+  const [blockedUsers, setBlockedUsers] = useState<VoxUser[]>([]);
 
   const refreshModel = () => {
     getVoxClient().getTranscriptionModelStatus().then(setModelStatus);
@@ -224,6 +228,13 @@ export const SettingsPage: React.FC<{
       .voxWebInfo()
       .then((info) => setWebUrl(info.url))
       .catch(() => {});
+    const tk = getStoredToken();
+    if (tk) {
+      getVoxClient()
+        .voxListBlockedUsers(tk)
+        .then(setBlockedUsers)
+        .catch(() => {});
+    }
   }, [settings.whisperModel]);
 
   return (
@@ -234,6 +245,67 @@ export const SettingsPage: React.FC<{
         </h1>
         <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
           Configuration de l’analyse locale, de la classification et de la reconnaissance vocale.
+        </div>
+      </div>
+
+      {/* Établi & Rempart : Apparence et blocages */}
+      <div className="glass-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <h3 style={{ margin: 0, fontSize: 15.5 }}>Établi & Rempart — Apparence et blocages</h3>
+        {onChangeTheme && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div style={{ fontWeight: 600 }}>Thème de l’interface VOX</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Contraste lisible en mode sombre ou clair sans altérer vos photos ni affiches.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className={`btn ${theme === 'dark' ? 'btn-primary' : ''}`}
+                onClick={() => onChangeTheme('dark')}
+              >
+                Sombre VOX
+              </button>
+              <button
+                type="button"
+                className={`btn ${theme === 'light' ? 'btn-primary' : ''}`}
+                onClick={() => onChangeTheme('light')}
+              >
+                Clair lisible
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>Comptes bloqués ({blockedUsers.length})</div>
+          {blockedUsers.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Aucun compte bloqué actuellement.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {blockedUsers.map((u) => (
+                <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                  <span>
+                    {u.displayName} (@{u.handle})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 10px', fontSize: 12 }}
+                    onClick={async () => {
+                      const tk = getStoredToken();
+                      if (!tk) return;
+                      await getVoxClient().voxToggleBlockUser(tk, u.id);
+                      setBlockedUsers((prev) => prev.filter((x) => x.id !== u.id));
+                    }}
+                  >
+                    Débloquer
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

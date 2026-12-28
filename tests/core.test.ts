@@ -297,9 +297,12 @@ describe('Étape 9 : Réseau social VOX, zéro compte par défaut, médias socia
     });
     expect(reg2.user.role).toBe('user');
 
-    // Abonnement & notification générée
+    // Abonnement, Cercle (abonnés/abonnements), handle & stats personnelles
     const followed = vox.toggleFollow(reg2.user.id, reg1.user.id);
     expect(followed).toBe(true);
+    expect(vox.getUserByHandle('ines_vox', reg2.user.id)?.id).toBe(reg1.user.id);
+    expect(vox.listFollowers(reg1.user.id, reg1.user.id).some((u) => u.id === reg2.user.id)).toBe(true);
+    expect(vox.listFollowing(reg2.user.id, reg2.user.id).some((u) => u.id === reg1.user.id)).toBe(true);
     const notifs1 = vox.listNotifications(reg1.user.id);
     expect(notifs1.some((n) => n.type === 'follow' && n.actorId === reg2.user.id)).toBe(true);
 
@@ -411,6 +414,21 @@ describe('Étape 9 : Réseau social VOX, zéro compte par défaut, médias socia
       const postsResp = await fetch(`http://127.0.0.1:${webPort}/api/posts?tab=world`);
       const postsJson = (await postsResp.json()) as Array<{ id: string }>;
       expect(postsJson.some((p) => p.id === postCombined.id)).toBe(true);
+
+      const singlePostResp = await fetch(`http://127.0.0.1:${webPort}/api/posts/${postCombined.id}`);
+      const singlePost = (await singlePostResp.json()) as { id: string; title: string };
+      expect(singlePost.id).toBe(postCombined.id);
+
+      const byHandleResp = await fetch(`http://127.0.0.1:${webPort}/api/users/by-handle/ines_vox`);
+      const byHandle = (await byHandleResp.json()) as { id: string };
+      expect(byHandle.id).toBe(reg1.user.id);
+
+      const statsResp = await fetch(`http://127.0.0.1:${webPort}/api/stats/me`, {
+        headers: { Authorization: `Bearer ${reg1.token}` },
+      });
+      const statsJson = (await statsResp.json()) as { postsCount: number; followersCount: number };
+      expect(statsJson.postsCount).toBe(1);
+      expect(statsJson.followersCount).toBe(1);
 
       const mediaResp = await fetch(`http://127.0.0.1:${webPort}/media/vox/${posterPath}`);
       expect(mediaResp.status).toBe(200);

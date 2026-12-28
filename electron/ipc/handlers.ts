@@ -495,6 +495,27 @@ export function registerIpcHandlers(params: {
     return vox.getUserById(userId, viewer?.id ?? null);
   });
 
+  ipcMain.handle('vox:getUserByHandle', (_e, token: string | null, handle: string) => {
+    const viewer = vox.getUserFromToken(token);
+    return vox.getUserByHandle(handle, viewer?.id ?? null);
+  });
+
+  ipcMain.handle('vox:listFollowers', (_e, token: string | null, userId: string) => {
+    const viewer = vox.getUserFromToken(token);
+    return vox.listFollowers(userId, viewer?.id ?? null);
+  });
+
+  ipcMain.handle('vox:listFollowing', (_e, token: string | null, userId: string) => {
+    const viewer = vox.getUserFromToken(token);
+    return vox.listFollowing(userId, viewer?.id ?? null);
+  });
+
+  ipcMain.handle('vox:listBlockedUsers', (_e, token: string) => {
+    const user = vox.getUserFromToken(token);
+    if (!user) return [];
+    return vox.listBlockedUsers(user.id);
+  });
+
   ipcMain.handle(
     'vox:updateProfile',
     (
@@ -568,6 +589,17 @@ export function registerIpcHandlers(params: {
       return vox.createPost(user.id, input);
     }
   );
+
+  ipcMain.handle('vox:getPost', (_e, token: string | null, postId: string) => {
+    const viewer = vox.getUserFromToken(token);
+    return vox.getPostById(postId, viewer?.id ?? null);
+  });
+
+  ipcMain.handle('vox:getPersonalStats', (_e, token: string) => {
+    const user = vox.getUserFromToken(token);
+    if (!user) throw new Error('Connexion requise.');
+    return vox.getPersonalStats(user.id);
+  });
 
   ipcMain.handle('vox:deletePost', (_e, token: string, postId: string) => {
     const user = vox.getUserFromToken(token);

@@ -334,13 +334,21 @@ export type TranscriptionModelStatus = {
 };
 
 export type AppPage =
+  | 'vox_vitrine'
   | 'vox_feed'
   | 'vox_discover'
+  | 'vox_search'
+  | 'vox_tag'
+  | 'vox_post'
   | 'vox_messages'
   | 'vox_notifications'
   | 'vox_profile'
   | 'vox_collections'
+  | 'vox_stats'
   | 'vox_admin'
+  | 'vox_help'
+  | 'vox_legal'
+  | 'vox_not_found'
   | 'home'
   | 'all'
   | 'playlists'

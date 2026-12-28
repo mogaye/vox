@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -15,7 +16,9 @@ import {
   PanelRightOpen,
   Search,
   Sparkles,
+  User,
   UserPlus,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type {
@@ -64,6 +67,9 @@ import { VoxMessagesPage } from './pages/VoxMessagesPage';
 import { VoxNotificationsPage } from './pages/VoxNotificationsPage';
 import { VoxProfilePage } from './pages/VoxProfilePage';
 import { VoxAdminPage } from './pages/VoxAdminPage';
+import { VoxPostDetailPage } from './pages/VoxPostDetailPage';
+import { VoxHelpPage, VoxLegalPage, VoxNotFoundPage, VoxStatsPage, VoxTagPage } from './pages/VoxExtraPages';
+import { VoxRightRail } from './components/VoxRightRail';
 import { HomePage } from './pages/HomePage';
 import { AllAudiosPage } from './pages/AllAudiosPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
@@ -73,6 +79,12 @@ import { FavoritesPage, HistoryPage, RecentPage } from './pages/CollectionPages'
 import { TranscriptionsPage } from './pages/TranscriptionsPage';
 import { SettingsPage, StoragePage } from './pages/StorageAndSettingsPages';
 import { getDisplayTitle } from './utils/format';
+import {
+  parseRouteFromLocation,
+  runWithViewTransition,
+  syncBrowserHistory,
+  type VoxRouteState,
+} from './utils/voxRouter';
 
 const QUICK_SEARCH_SUGGESTIONS = [
   'Les conférences de plus d’une heure',
@@ -95,6 +107,7 @@ const LOCAL_AUDIO_PAGES: AppPage[] = [
 ];
 
 const MINI_MODE_KEY = 'vox_floating_player_mode';
+const THEME_STORAGE_KEY = 'vox_ui_theme';
 
 function loadMiniPlayerMode(): FloatingPlayerMode {
   try {
@@ -104,6 +117,14 @@ function loadMiniPlayerMode(): FloatingPlayerMode {
     // ignore
   }
   return 'expanded';
+}
+
+function loadSavedTheme(): 'dark' | 'light' {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
 }
 
 export const App: React.FC = () => {
@@ -130,9 +151,10 @@ export const App: React.FC = () => {
     fluidPresetId: 'ocean_waves',
   });
 
-  // Navigation VOX prioritaire
-  const [activePage, setActivePage] = useState<AppPage>('vox_feed');
-  const [navHistory, setNavHistory] = useState<AppPage[]>(['vox_feed']);
+  // Navigation & Routeur VOX réel (avec historique & position de défilement)
+  const initialRoute = useRef<VoxRouteState>(parseRouteFromLocation()).current;
+  const [activePage, setActivePage] = useState<AppPage>(initialRoute.page);
+  const [routeStack, setRouteStack] = useState<(VoxRouteState & { scrollTop?: number })[]>([initialRoute]);
   const [navIndex, setNavIndex] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -140,6 +162,15 @@ export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [currentUser, setCurrentUser] = useState<VoxUser | null>(null);
   const [usersCount, setUsersCount] = useState(0);
+  const [suggestedUsers, setSuggestedUsers] = useState<VoxUser[]>([]);
+  const [webUrl, setWebUrl] = useState<string | null>(null);
+  const [socialLoading, setSocialLoading] = useState(true);
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [uiTheme, setUiTheme] = useState<'dark' | 'light'>(() => loadSavedTheme());
+  const [mobileNavHidden, setMobileNavHidden] = useState(false);
+  const lastScrollTopRef = useRef(0);
+  const pageScrollRef = useRef<HTMLDivElement | null>(null);
+
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
   const [composerState, setComposerState] = useState<{
     open: boolean;
@@ -154,10 +185,13 @@ export const App: React.FC = () => {
   const [collections, setCollections] = useState<VoxCollection[]>([]);
   const [conversations, setConversations] = useState<VoxConversation[]>([]);
   const [notifications, setNotifications] = useState<VoxNotification[]>([]);
-  const [profileUserId, setProfileUserId] = useState<string | null>(null);
-  const [initialConvId, setInitialConvId] = useState<string | null>(null);
-  const [voxSearchInput, setVoxSearchInput] = useState('');
-  const [voxDiscoverQuery, setVoxDiscoverQuery] = useState('');
+  const [profileUserId, setProfileUserId] = useState<string | null>(initialRoute.profileUserId ?? null);
+  const [profileHandle, setProfileHandle] = useState<string | null>(initialRoute.profileHandle ?? null);
+  const [routePostId, setRoutePostId] = useState<string | null>(initialRoute.postId ?? null);
+  const [routeTagName, setRouteTagName] = useState<string | null>(initialRoute.tagName ?? null);
+  const [initialConvId, setInitialConvId] = useState<string | null>(initialRoute.conversationId ?? null);
+  const [voxSearchInput, setVoxSearchInput] = useState(initialRoute.searchQuery ?? '');
+  const [voxDiscoverQuery, setVoxDiscoverQuery] = useState(initialRoute.searchQuery ?? '');
 
   // Audio local (outil secondaire préservé)
   const [activeCategoryParam, setActiveCategoryParam] = useState<AudioCategory | null>(null);
@@ -222,20 +256,75 @@ export const App: React.FC = () => {
     }, 3400);
   }, []);
 
-  const navigateTo = useCallback(
-    (page: AppPage) => {
-      setLyricsTheaterOpen(false);
-      setActivePage(page);
-      if (page !== 'playlists') setActivePlaylistId(null);
-      setNavHistory((prev) => {
-        const sliced = prev.slice(0, navIndex + 1);
-        if (sliced[sliced.length - 1] === page) return sliced;
-        const next = [...sliced, page];
-        setNavIndex(next.length - 1);
-        return next;
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', uiTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, uiTheme);
+    } catch {
+      // ignore
+    }
+  }, [uiTheme]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const applyRouteState = useCallback((route: VoxRouteState, restoreScroll?: number) => {
+    setLyricsTheaterOpen(false);
+    setActivePage(route.page);
+    if (route.page !== 'playlists') setActivePlaylistId(null);
+    if (route.postId !== undefined) setRoutePostId(route.postId ?? null);
+    if (route.tagName !== undefined) setRouteTagName(route.tagName ?? null);
+    if (route.profileHandle !== undefined || route.profileUserId !== undefined) {
+      setProfileHandle(route.profileHandle ?? null);
+      setProfileUserId(route.profileUserId ?? null);
+    }
+    if (route.conversationId !== undefined) setInitialConvId(route.conversationId ?? null);
+    if (route.searchQuery !== undefined) setVoxDiscoverQuery(route.searchQuery);
+
+    requestAnimationFrame(() => {
+      if (pageScrollRef.current) {
+        pageScrollRef.current.scrollTop = restoreScroll ?? 0;
+      }
+    });
+  }, []);
+
+  const openRoute = useCallback(
+    (route: VoxRouteState, pushToBrowser = true) => {
+      const currentScroll = pageScrollRef.current?.scrollTop ?? 0;
+      runWithViewTransition(() => {
+        applyRouteState(route, 0);
+        setRouteStack((prev) => {
+          const copy = prev.slice(0, navIndex + 1);
+          if (copy[copy.length - 1]) {
+            copy[copy.length - 1] = { ...copy[copy.length - 1], scrollTop: currentScroll };
+          }
+          const next = [...copy, { ...route, scrollTop: 0 }];
+          setNavIndex(next.length - 1);
+          return next;
+        });
+        if (pushToBrowser) syncBrowserHistory(route, false);
       });
     },
-    [navIndex]
+    [applyRouteState, navIndex]
+  );
+
+  const navigateTo = useCallback(
+    (page: AppPage) => {
+      if (page === 'vox_profile') {
+        openRoute({ page: 'vox_profile', profileUserId: currentUser?.id ?? null, profileHandle: currentUser?.handle ?? null });
+        return;
+      }
+      openRoute({ page });
+    },
+    [currentUser?.handle, currentUser?.id, openRoute]
   );
 
   const goBack = () => {
@@ -245,18 +334,41 @@ export const App: React.FC = () => {
     }
     if (navIndex > 0) {
       const nextIdx = navIndex - 1;
-      setNavIndex(nextIdx);
-      setActivePage(navHistory[nextIdx]);
+      const target = routeStack[nextIdx];
+      runWithViewTransition(() => {
+        setNavIndex(nextIdx);
+        applyRouteState(target, target.scrollTop ?? 0);
+        syncBrowserHistory(target, true);
+      });
     }
   };
 
   const goForward = () => {
-    if (navIndex < navHistory.length - 1) {
+    if (navIndex < routeStack.length - 1) {
       const nextIdx = navIndex + 1;
-      setNavIndex(nextIdx);
-      setActivePage(navHistory[nextIdx]);
+      const target = routeStack[nextIdx];
+      runWithViewTransition(() => {
+        setNavIndex(nextIdx);
+        applyRouteState(target, target.scrollTop ?? 0);
+        syncBrowserHistory(target, true);
+      });
     }
   };
+
+  useEffect(() => {
+    const onUrlChange = () => {
+      const parsed = parseRouteFromLocation();
+      runWithViewTransition(() => {
+        applyRouteState(parsed, 0);
+      });
+    };
+    window.addEventListener('popstate', onUrlChange);
+    window.addEventListener('hashchange', onUrlChange);
+    return () => {
+      window.removeEventListener('popstate', onUrlChange);
+      window.removeEventListener('hashchange', onUrlChange);
+    };
+  }, [applyRouteState]);
 
   const refreshLibrary = useCallback(async () => {
     const [f, tr, pls, pending] = await Promise.all([
@@ -276,38 +388,47 @@ export const App: React.FC = () => {
     async (overrideToken?: string | null, tabOverride?: 'for_you' | 'following' | 'trending' | 'world') => {
       const activeToken = overrideToken !== undefined ? overrideToken : token;
       const activeTab = tabOverride ?? feedTab;
-      const [authInfo, feedPosts] = await Promise.all([
-        client.voxAuthStatus(activeToken),
-        client.voxListFeed(activeToken, { tab: activeTab, status: 'published' }),
-      ]);
-      setUsersCount(authInfo.usersCount);
-      setCurrentUser(authInfo.user);
-      setPosts(feedPosts);
-
-      if (activeToken && authInfo.user) {
-        const [draftList, cols, convs, notifs] = await Promise.all([
-          client.voxListFeed(activeToken, {
-            tab: 'world',
-            authorId: authInfo.user.id,
-            status: 'draft',
-          }),
-          client.voxListCollections(activeToken),
-          client.voxListConversations(activeToken, false),
-          client.voxListNotifications(activeToken),
+      setSocialLoading(true);
+      try {
+        const [authInfo, feedPosts, usersList, webInfo] = await Promise.all([
+          client.voxAuthStatus(activeToken),
+          client.voxListFeed(activeToken, { tab: activeTab, status: 'published' }),
+          client.voxListUsers(activeToken, '').catch(() => [] as VoxUser[]),
+          client.voxWebInfo().catch(() => ({ port: null, url: null })),
         ]);
-        setDrafts(draftList);
-        setCollections(cols);
-        setConversations(convs);
-        setNotifications(notifs);
-      } else {
-        if (activeToken && !authInfo.user) {
-          setStoredToken(null);
-          setToken(null);
+        setUsersCount(authInfo.usersCount);
+        setCurrentUser(authInfo.user);
+        setPosts(feedPosts);
+        setSuggestedUsers(usersList);
+        if (webInfo.url) setWebUrl(webInfo.url);
+
+        if (activeToken && authInfo.user) {
+          const [draftList, cols, convs, notifs] = await Promise.all([
+            client.voxListFeed(activeToken, {
+              tab: 'world',
+              authorId: authInfo.user.id,
+              status: 'draft',
+            }),
+            client.voxListCollections(activeToken),
+            client.voxListConversations(activeToken, false),
+            client.voxListNotifications(activeToken),
+          ]);
+          setDrafts(draftList);
+          setCollections(cols);
+          setConversations(convs);
+          setNotifications(notifs);
+        } else {
+          if (activeToken && !authInfo.user) {
+            setStoredToken(null);
+            setToken(null);
+          }
+          setDrafts([]);
+          setCollections([]);
+          setConversations([]);
+          setNotifications([]);
         }
-        setDrafts([]);
-        setCollections([]);
-        setConversations([]);
-        setNotifications([]);
+      } finally {
+        setSocialLoading(false);
       }
     },
     [client, feedTab, token]
@@ -545,10 +666,33 @@ export const App: React.FC = () => {
     setComposerState({ open: true, kind, draft: draft ?? null });
   };
 
-  const handleOpenAuthor = (userId: string) => {
-    setProfileUserId(userId);
-    navigateTo('vox_profile');
-  };
+  const handleOpenAuthor = useCallback(
+    (userId: string) => {
+      openRoute({ page: 'vox_profile', profileUserId: userId, profileHandle: null });
+    },
+    [openRoute]
+  );
+
+  const handleOpenHandle = useCallback(
+    (handle: string) => {
+      openRoute({ page: 'vox_profile', profileHandle: handle.replace(/^@/, ''), profileUserId: null });
+    },
+    [openRoute]
+  );
+
+  const handleOpenTag = useCallback(
+    (tag: string) => {
+      openRoute({ page: 'vox_tag', tagName: tag.replace(/^#/, '').toLowerCase() });
+    },
+    [openRoute]
+  );
+
+  const handleOpenPost = useCallback(
+    (postId: string) => {
+      openRoute({ page: 'vox_post', postId });
+    },
+    [openRoute]
+  );
 
   const handleStartDmWith = async (userId: string) => {
     if (!currentUser || !token) {
@@ -556,9 +700,8 @@ export const App: React.FC = () => {
       return;
     }
     const conv = await client.voxGetOrCreateDirectConversation(token, userId);
-    setInitialConvId(conv.id);
     await refreshSocial();
-    navigateTo('vox_messages');
+    openRoute({ page: 'vox_messages', conversationId: conv.id });
   };
 
   const handleLogout = async () => {
@@ -667,7 +810,7 @@ export const App: React.FC = () => {
                   <button
                     className="topbar-circle-btn"
                     onClick={goForward}
-                    disabled={navIndex >= navHistory.length - 1}
+                    disabled={navIndex >= routeStack.length - 1}
                     title="Suivant"
                   >
                     <ChevronRight size={17} />
@@ -687,8 +830,7 @@ export const App: React.FC = () => {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!isLocalSection) {
-                      setVoxDiscoverQuery(voxSearchInput.trim());
-                      navigateTo('vox_discover');
+                      openRoute({ page: 'vox_search', searchQuery: voxSearchInput.trim() });
                     }
                   }}
                 >
@@ -849,6 +991,29 @@ export const App: React.FC = () => {
                     </button>
                   )}
 
+                  <button
+                    type="button"
+                    className="topbar-circle-btn"
+                    onClick={() => navigateTo('vox_notifications')}
+                    title="Notifications"
+                    style={{ position: 'relative' }}
+                  >
+                    <Bell size={15} color={unreadNotifications > 0 ? '#20D9FF' : undefined} />
+                    {unreadNotifications > 0 && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 4,
+                          right: 4,
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          background: '#20D9FF',
+                        }}
+                      />
+                    )}
+                  </button>
+
                   {currentUser ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <button
@@ -856,13 +1021,10 @@ export const App: React.FC = () => {
                         className="btn"
                         data-testid="topbar-profile-btn"
                         style={{ padding: '4px 10px 4px 5px', fontSize: 12 }}
-                        onClick={() => {
-                          setProfileUserId(currentUser.id);
-                          navigateTo('vox_profile');
-                        }}
+                        onClick={() => navigateTo('vox_profile')}
                       >
                         <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={24} />
-                        <span>@{currentUser.handle}</span>
+                        <span className="hide-on-narrow">@{currentUser.handle}</span>
                       </button>
                       <button
                         type="button"
@@ -923,16 +1085,46 @@ export const App: React.FC = () => {
                   onExport={handleExportTranscript}
                 />
               ) : (
-                <div className="page-scroll">
+                <div
+                  ref={pageScrollRef}
+                  className="page-scroll"
+                  onScroll={(e) => {
+                    const top = e.currentTarget.scrollTop;
+                    const delta = top - lastScrollTopRef.current;
+                    if (top > 70 && delta > 8) setMobileNavHidden(true);
+                    else if (delta < -6 || top <= 30) setMobileNavHidden(false);
+                    lastScrollTopRef.current = top;
+                  }}
+                >
+                  {!isOnline && (
+                    <div
+                      className="glass-card"
+                      style={{
+                        padding: '10px 14px',
+                        marginBottom: 14,
+                        borderColor: 'rgba(245, 158, 11, 0.5)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 9,
+                        fontSize: 13,
+                      }}
+                    >
+                      <WifiOff size={16} color="#fbbf24" />
+                      <span>Vous êtes hors ligne. Vos fichiers audio locaux restent accessibles.</span>
+                    </div>
+                  )}
+
                   {/* PAGES SOCIALES VOX */}
-                  {activePage === 'vox_feed' && (
+                  {(activePage === 'vox_feed' || activePage === 'vox_vitrine') && (
                     <VoxFeedPage
                       posts={posts}
                       drafts={drafts}
+                      loading={socialLoading}
                       activeTab={feedTab}
                       showDrafts={showDrafts}
                       currentUser={currentUser}
                       token={token}
+                      webUrl={webUrl}
                       socialAudioActiveId={socialPlayer.activePost?.id ?? null}
                       socialAudioPlaying={socialPlayer.isPlaying}
                       socialAudioTime={socialPlayer.currentTime}
@@ -948,16 +1140,22 @@ export const App: React.FC = () => {
                       onOpenAuth={(m) => setAuthModalMode(m)}
                       onToggleSocialAudio={handleToggleSocialAudio}
                       onOpenAuthor={handleOpenAuthor}
+                      onOpenHandle={handleOpenHandle}
+                      onOpenTag={handleOpenTag}
+                      onOpenPost={handleOpenPost}
+                      onOpenDiscover={() => navigateTo('vox_discover')}
                       onPostMutated={() => refreshSocial()}
                       onToast={showToast}
                     />
                   )}
 
-                  {activePage === 'vox_discover' && (
+                  {(activePage === 'vox_discover' || activePage === 'vox_search') && (
                     <VoxDiscoverPage
                       initialQuery={voxDiscoverQuery}
+                      mode={activePage === 'vox_search' ? 'search' : 'discover'}
                       currentUser={currentUser}
                       token={token}
+                      webUrl={webUrl}
                       socialAudioActiveId={socialPlayer.activePost?.id ?? null}
                       socialAudioPlaying={socialPlayer.isPlaying}
                       socialAudioTime={socialPlayer.currentTime}
@@ -966,7 +1164,61 @@ export const App: React.FC = () => {
                       conversations={conversations}
                       onToggleSocialAudio={handleToggleSocialAudio}
                       onOpenAuthor={handleOpenAuthor}
+                      onOpenHandle={handleOpenHandle}
+                      onOpenTag={handleOpenTag}
+                      onOpenPost={handleOpenPost}
+                      onEditPost={(p) => handleOpenComposer(p.kind, p)}
                       onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onPostMutated={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_tag' && routeTagName && (
+                    <VoxTagPage
+                      tag={routeTagName}
+                      currentUser={currentUser}
+                      token={token}
+                      webUrl={webUrl}
+                      socialAudioActiveId={socialPlayer.activePost?.id ?? null}
+                      socialAudioPlaying={socialPlayer.isPlaying}
+                      socialAudioTime={socialPlayer.currentTime}
+                      socialAudioDuration={socialPlayer.duration}
+                      collections={collections}
+                      conversations={conversations}
+                      onToggleSocialAudio={handleToggleSocialAudio}
+                      onOpenAuthor={handleOpenAuthor}
+                      onOpenHandle={handleOpenHandle}
+                      onOpenTag={handleOpenTag}
+                      onOpenPost={handleOpenPost}
+                      onEditPost={(p) => handleOpenComposer(p.kind, p)}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onPostMutated={() => refreshSocial()}
+                      onToast={showToast}
+                      onBack={goBack}
+                    />
+                  )}
+
+                  {activePage === 'vox_post' && routePostId && (
+                    <VoxPostDetailPage
+                      postId={routePostId}
+                      currentUser={currentUser}
+                      token={token}
+                      webUrl={webUrl}
+                      socialAudioActiveId={socialPlayer.activePost?.id ?? null}
+                      socialAudioPlaying={socialPlayer.isPlaying}
+                      socialAudioTime={socialPlayer.currentTime}
+                      socialAudioDuration={socialPlayer.duration}
+                      collections={collections}
+                      conversations={conversations}
+                      onToggleSocialAudio={handleToggleSocialAudio}
+                      onOpenAuthor={handleOpenAuthor}
+                      onOpenHandle={handleOpenHandle}
+                      onOpenTag={handleOpenTag}
+                      onOpenPost={handleOpenPost}
+                      onEditPost={(p) => handleOpenComposer(p.kind, p)}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onBack={() => (navIndex > 0 ? goBack() : navigateTo('vox_feed'))}
                       onPostMutated={() => refreshSocial()}
                       onToast={showToast}
                     />
@@ -997,9 +1249,9 @@ export const App: React.FC = () => {
                         await refreshSocial();
                       }}
                       onOpenActor={handleOpenAuthor}
+                      onOpenPost={handleOpenPost}
                       onOpenMessages={(convId) => {
-                        setInitialConvId(convId ?? null);
-                        navigateTo('vox_messages');
+                        openRoute({ page: 'vox_messages', conversationId: convId ?? null });
                       }}
                       onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
                     />
@@ -1008,9 +1260,11 @@ export const App: React.FC = () => {
                   {(activePage === 'vox_profile' || activePage === 'vox_collections') && (
                     <VoxProfilePage
                       profileUserId={activePage === 'vox_collections' ? currentUser?.id ?? null : profileUserId}
+                      profileHandle={activePage === 'vox_collections' ? null : profileHandle}
                       initialTab={activePage === 'vox_collections' ? 'favorites' : 'posts'}
                       currentUser={currentUser}
                       token={token}
+                      webUrl={webUrl}
                       playlists={playlists}
                       collections={collections}
                       conversations={conversations}
@@ -1020,6 +1274,11 @@ export const App: React.FC = () => {
                       socialAudioDuration={socialPlayer.duration}
                       onToggleSocialAudio={handleToggleSocialAudio}
                       onOpenAuthor={handleOpenAuthor}
+                      onOpenHandle={handleOpenHandle}
+                      onOpenTag={handleOpenTag}
+                      onOpenPost={handleOpenPost}
+                      onEditPost={(p) => handleOpenComposer(p.kind, p)}
+                      onOpenStats={() => navigateTo('vox_stats')}
                       onOpenAuth={(m) => setAuthModalMode(m)}
                       onStartDmWith={handleStartDmWith}
                       onOpenPlaylist={(plId) => {
@@ -1032,12 +1291,33 @@ export const App: React.FC = () => {
                     />
                   )}
 
+                  {activePage === 'vox_stats' && (
+                    <VoxStatsPage
+                      currentUser={currentUser}
+                      token={token}
+                      onOpenPost={handleOpenPost}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                    />
+                  )}
+
                   {activePage === 'vox_admin' && (
                     <VoxAdminPage
                       currentUser={currentUser}
                       onRefreshFeed={() => refreshSocial()}
                       onToast={showToast}
                     />
+                  )}
+
+                  {activePage === 'vox_legal' && (
+                    <VoxLegalPage onBack={() => (navIndex > 0 ? goBack() : navigateTo('vox_feed'))} />
+                  )}
+
+                  {activePage === 'vox_help' && (
+                    <VoxHelpPage onBack={() => (navIndex > 0 ? goBack() : navigateTo('vox_feed'))} />
+                  )}
+
+                  {activePage === 'vox_not_found' && (
+                    <VoxNotFoundPage onGoHome={() => navigateTo('vox_feed')} />
                   )}
 
                   {/* PAGES SECONDAIRES : AUDIO PERSONNEL DE L'APPAREIL */}
@@ -1245,6 +1525,8 @@ export const App: React.FC = () => {
                   {activePage === 'settings' && (
                     <SettingsPage
                       settings={settings}
+                      theme={uiTheme}
+                      onChangeTheme={setUiTheme}
                       onUpdateSettings={async (partial) => {
                         const next = await client.updateSettings(partial);
                         setSettings(next);
@@ -1255,52 +1537,72 @@ export const App: React.FC = () => {
               )}
             </main>
 
-            {/* ZONE 3 : PANNEAU DROIT OPTIONNEL POUR L'AUDIO LOCAL */}
-            {rightPanelOpen && isLocalSection && (
-              <RightPanel
-                selectedTrack={inspectedTrack ?? activeTrackFresh}
-                queue={player.queue}
-                currentTrackId={player.currentTrack?.id ?? null}
-                transcriptSegments={inspectedSegments}
-                onClose={() => setRightPanelOpen(false)}
-                onPlayTrack={(t, sec) => handlePlayFromList(t, sec)}
-                onRemoveFromQueue={player.removeFromQueue}
-                onClearQueue={player.clearQueue}
-                onReclassify={async (id, cat, sub) => {
-                  await client.updateClassification(id, cat, sub);
-                  await refreshLibrary();
-                }}
-                onTranscribe={(id) => handleTranscribe(id, settings.defaultTranscriptionLanguage, false)}
-                onRevealInFolder={(id) => client.revealInFolder(id)}
-                onToggleListenLater={async (id) => {
-                  await client.toggleListenLater(id);
-                  await refreshLibrary();
-                }}
-                onToggleFavorite={async (id) => {
-                  await client.toggleFavorite(id);
-                  await refreshLibrary();
-                }}
+            {/* ZONE 3 : PANNEAU DROIT AGORA (Tendances, Suggestions, Liens VOX & Légal) ou DÉTAILS AUDIO LOCAL */}
+            {!isLocalSection && activePage !== 'vox_messages' && activePage !== 'vox_admin' ? (
+              <VoxRightRail
+                posts={posts}
+                suggestedUsers={suggestedUsers}
+                currentUser={currentUser}
+                token={token}
+                webUrl={webUrl}
+                onOpenTag={handleOpenTag}
+                onOpenHandle={handleOpenHandle}
+                onNavigate={navigateTo}
+                onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                onRefreshSocial={() => refreshSocial()}
+                onToast={showToast}
               />
+            ) : (
+              rightPanelOpen &&
+              isLocalSection && (
+                <RightPanel
+                  selectedTrack={inspectedTrack ?? activeTrackFresh}
+                  queue={player.queue}
+                  currentTrackId={player.currentTrack?.id ?? null}
+                  transcriptSegments={inspectedSegments}
+                  onClose={() => setRightPanelOpen(false)}
+                  onPlayTrack={(t, sec) => handlePlayFromList(t, sec)}
+                  onRemoveFromQueue={player.removeFromQueue}
+                  onClearQueue={player.clearQueue}
+                  onReclassify={async (id, cat, sub) => {
+                    await client.updateClassification(id, cat, sub);
+                    await refreshLibrary();
+                  }}
+                  onTranscribe={(id) => handleTranscribe(id, settings.defaultTranscriptionLanguage, false)}
+                  onRevealInFolder={(id) => client.revealInFolder(id)}
+                  onToggleListenLater={async (id) => {
+                    await client.toggleListenLater(id);
+                    await refreshLibrary();
+                  }}
+                  onToggleFavorite={async (id) => {
+                    await client.toggleFavorite(id);
+                    await refreshLibrary();
+                  }}
+                />
+              )
             )}
           </div>
 
-          {/* BARRE NAVIGATION MOBILE RESPONSIVE */}
-          <nav className="mobile-bottom-nav" aria-label="Navigation mobile VOX">
+          {/* BARRE NAVIGATION MOBILE RESPONSIVE (< 600px : 5 actions exactes + masquage au scroll) */}
+          <nav
+            className={`mobile-bottom-nav ${mobileNavHidden ? 'nav-hidden-down' : ''}`}
+            aria-label="Navigation mobile VOX"
+          >
             <button
               type="button"
               className={`btn btn-icon btn-ghost ${activePage === 'vox_feed' ? 'active' : ''}`}
               onClick={() => navigateTo('vox_feed')}
-              title="Fil VOX"
+              title="Accueil VOX"
             >
               <Globe2 size={18} color={activePage === 'vox_feed' ? '#20D9FF' : undefined} />
             </button>
             <button
               type="button"
-              className={`btn btn-icon btn-ghost ${activePage === 'vox_discover' ? 'active' : ''}`}
+              className={`btn btn-icon btn-ghost ${activePage === 'vox_discover' || activePage === 'vox_search' ? 'active' : ''}`}
               onClick={() => navigateTo('vox_discover')}
-              title="Découvrir"
+              title="Recherche & Découvrir"
             >
-              <Compass size={18} color={activePage === 'vox_discover' ? '#20D9FF' : undefined} />
+              <Compass size={18} color={activePage === 'vox_discover' || activePage === 'vox_search' ? '#20D9FF' : undefined} />
             </button>
             <button
               type="button"
@@ -1320,11 +1622,11 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              className={`btn btn-icon btn-ghost ${isLocalSection ? 'active' : ''}`}
-              onClick={() => navigateTo('all')}
-              title="Mon Audio Local"
+              className={`btn btn-icon btn-ghost ${activePage === 'vox_profile' ? 'active' : ''}`}
+              onClick={() => (currentUser ? navigateTo('vox_profile') : setAuthModalMode('login'))}
+              title="Profil VOX"
             >
-              <Music2 size={18} color={isLocalSection ? '#20D9FF' : undefined} />
+              <User size={18} color={activePage === 'vox_profile' ? '#20D9FF' : undefined} />
             </button>
           </nav>
 

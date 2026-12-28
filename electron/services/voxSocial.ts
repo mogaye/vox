@@ -10,6 +10,7 @@ import type {
   VoxMessage,
   VoxNotification,
   VoxNotificationType,
+  VoxPersonalStats,
   VoxPost,
   VoxPostKind,
   VoxPostMedia,
@@ -442,6 +443,50 @@ export class VoxSocialService {
     return row ? this.mapUserRow(row, viewerId) : null;
   }
 
+  getUserByHandle(handle: string, viewerId: string | null): VoxUser | null {
+    const clean = handle.trim().replace(/^@/, '').toLowerCase();
+    const row = this.db.prepare('SELECT * FROM vox_users WHERE LOWER(handle) = ?').get(clean) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? this.mapUserRow(row, viewerId) : null;
+  }
+
+  listFollowers(userId: string, viewerId: string | null): VoxUser[] {
+    const rows = this.db
+      .prepare(
+        `SELECT u.* FROM vox_follows f
+         INNER JOIN vox_users u ON u.id = f.follower_id
+         WHERE f.following_id = ? AND u.is_suspended = 0
+         ORDER BY f.created_at DESC`
+      )
+      .all(userId) as Record<string, unknown>[];
+    return rows.map((r) => this.mapUserRow(r, viewerId));
+  }
+
+  listFollowing(userId: string, viewerId: string | null): VoxUser[] {
+    const rows = this.db
+      .prepare(
+        `SELECT u.* FROM vox_follows f
+         INNER JOIN vox_users u ON u.id = f.following_id
+         WHERE f.follower_id = ? AND u.is_suspended = 0
+         ORDER BY f.created_at DESC`
+      )
+      .all(userId) as Record<string, unknown>[];
+    return rows.map((r) => this.mapUserRow(r, viewerId));
+  }
+
+  listBlockedUsers(userId: string): VoxUser[] {
+    const rows = this.db
+      .prepare(
+        `SELECT u.* FROM vox_user_blocks b
+         INNER JOIN vox_users u ON u.id = b.blocked_id
+         WHERE b.blocker_id = ?
+         ORDER BY b.created_at DESC`
+      )
+      .all(userId) as Record<string, unknown>[];
+    return rows.map((r) => this.mapUserRow(r, userId));
+  }
+
   updateUserProfile(
     userId: string,
     patch: {
@@ -634,6 +679,14 @@ export class VoxSocialService {
 
     const now = Date.now();
     const id = input.id || crypto.randomUUID();
+    if (input.id) {
+      const existing = this.db.prepare('SELECT author_id FROM vox_posts WHERE id = ?').get(input.id) as
+        | { author_id: string }
+        | undefined;
+      if (existing && existing.author_id !== authorId && user.role !== 'admin') {
+        throw new Error('Modification non autorisée sur cette publication.');
+      }
+    }
 
     this.db
       .prepare(`
@@ -734,7 +787,73 @@ export class VoxSocialService {
     const row = this.db.prepare('SELECT * FROM vox_posts WHERE id = ?').get(postId) as
       | Record<string, unknown>
       | undefined;
-    return row ? this.mapPostRow(row, viewerId) : null;
+    if (!row) return null;
+    const post = this.mapPostRow(row, viewerId);
+    if (post.moderationStatus === 'removed') return null;
+    if (post.status === 'draft' && post.authorId !== viewerId) return null;
+    if (post.visibility === 'private' && post.authorId !== viewerId) return null;
+    if (post.visibility === 'followers' && post.authorId !== viewerId) {
+      if (!viewerId) return null;
+      const follows = this.db
+        .prepare('SELECT 1 FROM vox_follows WHERE follower_id = ? AND following_id = ?')
+        .get(viewerId, post.authorId);
+      if (!follows) return null;
+    }
+    return post;
+  }
+
+  getPersonalStats(userId: string): VoxPersonalStats {
+    const published = this.listFeedPosts({
+      viewerId: userId,
+      tab: 'world',
+      authorId: userId,
+      status: 'published',
+    });
+    const drafts = this.listFeedPosts({
+      viewerId: userId,
+      tab: 'world',
+      authorId: userId,
+      status: 'draft',
+    });
+    const profile = this.getUserById(userId, userId);
+    const kindMap = new Map<VoxPostKind, number>();
+    let totalLikesReceived = 0;
+    let totalCommentsReceived = 0;
+    let totalSharesReceived = 0;
+
+    for (const p of published) {
+      kindMap.set(p.kind, (kindMap.get(p.kind) ?? 0) + 1);
+      totalLikesReceived += p.likesCount;
+      totalCommentsReceived += p.commentsCount;
+      totalSharesReceived += p.sharesCount;
+    }
+
+    const topPosts = [...published]
+      .sort(
+        (a, b) =>
+          b.likesCount + b.commentsCount * 2 + b.sharesCount * 2 -
+          (a.likesCount + a.commentsCount * 2 + a.sharesCount * 2)
+      )
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        title: p.title || p.body.slice(0, 60) || 'Publication VOX',
+        likesCount: p.likesCount,
+        commentsCount: p.commentsCount,
+        sharesCount: p.sharesCount,
+      }));
+
+    return {
+      postsCount: published.length,
+      draftsCount: drafts.length,
+      totalLikesReceived,
+      totalCommentsReceived,
+      totalSharesReceived,
+      followersCount: profile?.followersCount ?? 0,
+      followingCount: profile?.followingCount ?? 0,
+      kindBreakdown: Array.from(kindMap.entries()).map(([kind, count]) => ({ kind, count })),
+      topPosts,
+    };
   }
 
   deletePost(postId: string, requesterId: string, isAdmin = false): void {

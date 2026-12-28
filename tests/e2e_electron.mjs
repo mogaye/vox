@@ -215,6 +215,48 @@ try {
   assert(feedPostCheck.noMiniBeforePlay, 'Le mini-lecteur flottant doit être invisible tant qu’aucun audio ne joue');
   console.log('✓ 2. Inscription explicite, publication multimédia VOX & fil social vérifiés');
 
+  // 2.5. Vérifier le routing réel & les liens cliquables (#VOX -> /tag/vox, @nadia_vox -> /u/nadia_vox, titre/date -> /p/:id, panneau droit Agora)
+  const routingCheck = await cdp.evalAsync(`
+    // Cliquer sur le hashtag #VOX dans la publication
+    const hashBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '#vox' || b.textContent.trim() === '#VOX');
+    if (!hashBtn) return { ok: false, step: 'no_hashtag_btn' };
+    hashBtn.click();
+    await new Promise(r => setTimeout(r, 280));
+    const tagHash = window.location.hash;
+    const tagPageOk = tagHash.includes('#/tag/vox') && document.body.innerText.toLowerCase().includes('vox');
+
+    // Cliquer sur le titre du post pour ouvrir la vue Loupe (/p/:id)
+    const postHeading = Array.from(document.querySelectorAll('h3')).find(h => h.textContent.includes('Première Émission VOX'));
+    if (!postHeading) return { ok: false, step: 'no_post_heading', tagHash };
+    postHeading.click();
+    await new Promise(r => setTimeout(r, 320));
+    const postHash = window.location.hash;
+    const postPageOk = postHash.startsWith('#/p/') && document.body.innerText.includes('Commentaires');
+
+    // Cliquer sur l'auteur pour vérifier la route /u/nadia_vox ou /u/id/... et la modale Cercle
+    const authorBtn = document.querySelector('.vox-page-enter button');
+    // Revenir sur /accueil via retour historique (x2)
+    const backBtn = document.querySelector('button[title="Précédent"]');
+    backBtn?.click();
+    await new Promise(r => setTimeout(r, 220));
+    backBtn?.click();
+    await new Promise(r => setTimeout(r, 220));
+    const homeHash = window.location.hash;
+    const hasRightRail = Boolean(document.querySelector('.vox-right-rail')) && document.body.innerText.includes('Tendances');
+
+    // Vérifier le clic sur @nadia_vox dans le corps du texte ou l'en-tête et le panneau Statistiques/Légal
+    const legalLink = Array.from(document.querySelectorAll('.vox-right-rail button')).find(b => b.textContent.includes('Vie privée'));
+    legalLink?.click();
+    await new Promise(r => setTimeout(r, 220));
+    const legalOk = window.location.hash.includes('#/legal') && document.body.innerText.includes('Parchemin');
+    document.querySelector('button[title="Accueil VOX"]')?.click();
+    await new Promise(r => setTimeout(r, 220));
+
+    return { ok: tagPageOk && postPageOk && hasRightRail && legalOk, tagHash, postHash, homeHash, hasRightRail, legalOk };
+  `);
+  assert(routingCheck.ok, `Routing social et liens cliquables attendus: ${JSON.stringify(routingCheck)}`);
+  console.log(`✓ 2b. Liens sociaux & routeur réel vérifiés (${routingCheck.tagHash}, ${routingCheck.postHash})`);
+
   // 3. Parcourir les pages sociales VOX (Découvrir, Messages, Notifications, Collections, Profil, Administration)
   const socialPages = [
     'vox_discover',

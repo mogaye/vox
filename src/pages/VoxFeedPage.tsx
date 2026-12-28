@@ -17,10 +17,12 @@ import { VoxPostCard } from '../components/VoxPostCard';
 interface VoxFeedPageProps {
   posts: VoxPost[];
   drafts: VoxPost[];
+  loading?: boolean;
   activeTab: 'for_you' | 'following' | 'trending' | 'world';
   showDrafts: boolean;
   currentUser: VoxUser | null;
   token: string | null;
+  webUrl?: string | null;
   socialAudioActiveId: string | null;
   socialAudioPlaying: boolean;
   socialAudioTime: number;
@@ -33,6 +35,10 @@ interface VoxFeedPageProps {
   onOpenAuth: (mode: 'login' | 'register') => void;
   onToggleSocialAudio: (post: VoxPost) => void;
   onOpenAuthor: (userId: string) => void;
+  onOpenHandle: (handle: string) => void;
+  onOpenTag: (tag: string) => void;
+  onOpenPost: (postId: string) => void;
+  onOpenDiscover: () => void;
   onPostMutated: () => void;
   onToast: (msg: string) => void;
 }
@@ -40,10 +46,12 @@ interface VoxFeedPageProps {
 export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
   posts,
   drafts,
+  loading = false,
   activeTab,
   showDrafts,
   currentUser,
   token,
+  webUrl = null,
   socialAudioActiveId,
   socialAudioPlaying,
   socialAudioTime,
@@ -56,6 +64,10 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
   onOpenAuth,
   onToggleSocialAudio,
   onOpenAuthor,
+  onOpenHandle,
+  onOpenTag,
+  onOpenPost,
+  onOpenDiscover,
   onPostMutated,
   onToast,
 }) => {
@@ -69,42 +81,45 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
   const displayedList = showDrafts ? drafts : posts;
 
   return (
-    <div className="vox-feed-column">
-      {/* Carte d'accueil publique lorsqu'aucun utilisateur n'est connecté */}
+    <div className="vox-feed-column vox-page-enter">
+      {/* Design Vitrine en 2 colonnes lorsqu'aucun utilisateur n'est connecté */}
       {!currentUser && (
         <div
           className="glass-card"
           style={{
-            padding: '20px 22px',
-            display: 'flex',
+            padding: '22px 24px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 18,
-            borderColor: 'rgba(180, 74, 255, 0.3)',
+            gap: 20,
+            borderColor: 'rgba(180, 74, 255, 0.34)',
           }}
         >
-          <div style={{ flex: 1, minWidth: 240 }}>
+          <div>
             <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.1em', color: '#20D9FF' }}>
               VOX — YOUR VOICE. YOUR WORLD.
             </div>
-            <h1 style={{ margin: '4px 0 6px', fontSize: 22, fontWeight: 800 }}>
+            <h1 style={{ margin: '6px 0 8px', fontSize: 23, fontWeight: 800, lineHeight: 1.25 }}>
               Partagez vos idées, photos, affiches et votre voix
             </h1>
-            <p style={{ margin: 0, fontSize: 13.5, color: '#A5A5B8' }}>
-              Aucun compte par défaut n’est créé automatiquement. Parcourez le fil public ou créez
-              votre profil VOX pour publier et interagir.
+            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Aucun compte par défaut n’est créé automatiquement. Parcourez le fil public, explorez les créateurs ou créez votre profil VOX en 3 étapes.
             </p>
-            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 15 }}>
               <button className="btn btn-primary" onClick={() => onOpenAuth('register')}>
                 <UserPlus size={15} /> Créer un compte
               </button>
               <button className="btn" onClick={() => onOpenAuth('login')}>
                 Connexion
               </button>
+              <button className="btn btn-ghost" style={{ color: '#20D9FF' }} onClick={onOpenDiscover}>
+                Explorer VOX →
+              </button>
             </div>
           </div>
-          <VoxWelcomeIllustration width={230} />
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <VoxWelcomeIllustration width={230} />
+          </div>
         </div>
       )}
 
@@ -196,7 +211,12 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
       </div>
 
       {/* Fil des publications */}
-      {displayedList.length === 0 ? (
+      {loading && posts.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="vox-skeleton" style={{ height: 150 }} />
+          <div className="vox-skeleton" style={{ height: 220 }} />
+        </div>
+      ) : displayedList.length === 0 ? (
         <div className="glass-card" style={{ padding: '40px 24px', textAlign: 'center' }}>
           <VoxEmptyIllustration
             label={
@@ -241,6 +261,7 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
               post={post}
               currentUser={currentUser}
               token={token}
+              webUrl={webUrl}
               socialAudioActiveId={socialAudioActiveId}
               socialAudioPlaying={socialAudioPlaying}
               socialAudioTime={socialAudioTime}
@@ -249,6 +270,10 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
               conversations={conversations}
               onToggleSocialAudio={onToggleSocialAudio}
               onOpenAuthor={onOpenAuthor}
+              onOpenHandle={onOpenHandle}
+              onOpenTag={onOpenTag}
+              onOpenPost={onOpenPost}
+              onEditPost={(p) => onOpenComposer(p.kind, p)}
               onRequireAuth={() => onOpenAuth('login')}
               onPostMutated={onPostMutated}
               onToast={onToast}

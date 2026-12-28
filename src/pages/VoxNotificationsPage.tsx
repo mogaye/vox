@@ -10,6 +10,7 @@ interface VoxNotificationsPageProps {
   onMarkAllRead: () => Promise<void>;
   onMarkOneRead: (id: string) => Promise<void>;
   onOpenActor: (userId: string) => void;
+  onOpenPost?: (postId: string) => void;
   onOpenMessages: (convId?: string | null) => void;
   onRequireAuth: () => void;
 }
@@ -42,9 +43,12 @@ export const VoxNotificationsPage: React.FC<VoxNotificationsPageProps> = ({
   onMarkAllRead,
   onMarkOneRead,
   onOpenActor,
+  onOpenPost,
   onOpenMessages,
   onRequireAuth,
 }) => {
+  const [notifFilter, setNotifFilter] = React.useState<'all' | 'unread' | 'social' | 'follows'>('all');
+
   if (!currentUser) {
     return (
       <div className="vox-feed-column">
@@ -59,13 +63,19 @@ export const VoxNotificationsPage: React.FC<VoxNotificationsPageProps> = ({
   }
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const filteredNotifs = notifications.filter((n) => {
+    if (notifFilter === 'unread') return !n.isRead;
+    if (notifFilter === 'follows') return n.type === 'follow';
+    if (notifFilter === 'social') return n.type === 'like' || n.type === 'comment' || n.type === 'reply' || n.type === 'mention' || n.type === 'share';
+    return true;
+  });
 
   return (
-    <div className="vox-feed-column">
+    <div className="vox-feed-column vox-page-enter">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Bell size={21} color="#20D9FF" /> Notifications
+            <Bell size={21} color="#20D9FF" /> Carillon · Notifications
           </h1>
           <div style={{ fontSize: 13, color: '#A5A5B8' }}>
             {unreadCount} notification{unreadCount > 1 ? 's' : ''} non lue{unreadCount > 1 ? 's' : ''}
@@ -78,19 +88,38 @@ export const VoxNotificationsPage: React.FC<VoxNotificationsPageProps> = ({
         )}
       </div>
 
-      {notifications.length === 0 ? (
+      <div className="vox-tabs-bar">
+        {[
+          { id: 'all', label: `Toutes (${notifications.length})` },
+          { id: 'unread', label: `Non lues (${unreadCount})` },
+          { id: 'social', label: 'Interactions & Mentions' },
+          { id: 'follows', label: 'Abonnés' },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`vox-tab ${notifFilter === f.id ? 'active' : ''}`}
+            onClick={() => setNotifFilter(f.id as typeof notifFilter)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {filteredNotifs.length === 0 ? (
         <div className="glass-card" style={{ padding: 38, textAlign: 'center' }}>
-          <VoxEmptyIllustration label="Aucune notification pour le moment." />
+          <VoxEmptyIllustration label="Aucune notification dans ce filtre." />
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {notifications.map((n) => (
+          {filteredNotifs.map((n) => (
             <div
               key={n.id}
               className="glass-card"
               onClick={async () => {
                 if (!n.isRead) await onMarkOneRead(n.id);
                 if (n.type === 'message') onOpenMessages(n.conversationId);
+                else if (n.postId && onOpenPost) onOpenPost(n.postId);
                 else if (n.actorId) onOpenActor(n.actorId);
               }}
               style={{

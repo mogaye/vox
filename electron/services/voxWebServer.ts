@@ -225,11 +225,38 @@ export class VoxWebServer {
             sendJson(res, 200, { following });
             return;
           }
+          if (pathname === '/api/users/blocked' && method === 'GET') {
+            if (!viewer) return sendError(res, 401, 'Connexion requise.');
+            sendJson(res, 200, this.vox.listBlockedUsers(viewer.id));
+            return;
+          }
+          if (pathname.startsWith('/api/users/by-handle/') && method === 'GET') {
+            const handle = pathname.slice('/api/users/by-handle/'.length);
+            const user = this.vox.getUserByHandle(handle, viewer?.id ?? null);
+            if (!user) return sendError(res, 404, 'Utilisateur introuvable.');
+            sendJson(res, 200, user);
+            return;
+          }
+          if (pathname.startsWith('/api/users/') && pathname.endsWith('/followers') && method === 'GET') {
+            const uid = pathname.slice('/api/users/'.length, -'/followers'.length);
+            sendJson(res, 200, this.vox.listFollowers(uid, viewer?.id ?? null));
+            return;
+          }
+          if (pathname.startsWith('/api/users/') && pathname.endsWith('/following') && method === 'GET') {
+            const uid = pathname.slice('/api/users/'.length, -'/following'.length);
+            sendJson(res, 200, this.vox.listFollowing(uid, viewer?.id ?? null));
+            return;
+          }
           if (pathname.startsWith('/api/users/') && method === 'GET') {
             const uid = pathname.slice('/api/users/'.length);
             const user = this.vox.getUserById(uid, viewer?.id ?? null);
             if (!user) return sendError(res, 404, 'Utilisateur introuvable.');
             sendJson(res, 200, user);
+            return;
+          }
+          if (pathname === '/api/stats/me' && method === 'GET') {
+            if (!viewer) return sendError(res, 401, 'Connexion requise.');
+            sendJson(res, 200, this.vox.getPersonalStats(viewer.id));
             return;
           }
 
@@ -299,6 +326,13 @@ export class VoxWebServer {
               typeof b.parentId === 'string' ? b.parentId : null
             );
             sendJson(res, 201, comment);
+            return;
+          }
+          if (pathname.startsWith('/api/posts/') && method === 'GET') {
+            const postId = pathname.slice('/api/posts/'.length);
+            const post = this.vox.getPostById(postId, viewer?.id ?? null);
+            if (!post) return sendError(res, 404, 'Publication introuvable.');
+            sendJson(res, 200, post);
             return;
           }
           if (pathname.startsWith('/api/posts/') && method === 'DELETE') {

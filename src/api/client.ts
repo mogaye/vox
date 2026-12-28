@@ -1,5 +1,6 @@
 import type { AetherAPI } from '../types/global';
 import type { FilterState, SortState } from '../types/audio';
+import type { VoxPost, VoxUser } from '../types/vox';
 
 const TOKEN_STORAGE_KEY = 'vox_session_token';
 
@@ -161,6 +162,16 @@ const webFallbackAPI: AetherAPI = {
   voxListUsers: async (token, query = '') =>
     httpJson(`/api/users?q=${encodeURIComponent(query)}`, {}, token),
   voxGetUser: async (token, userId) => httpJson(`/api/users/${encodeURIComponent(userId)}`, {}, token),
+  voxGetUserByHandle: async (token, handle) =>
+    httpJson<VoxUser>(`/api/users/by-handle/${encodeURIComponent(handle)}`, {}, token).catch(() => null),
+  voxListFollowers: async (token, userId) =>
+    httpJson(`/api/users/${encodeURIComponent(userId)}/followers`, {}, token),
+  voxListFollowing: async (token, userId) =>
+    httpJson(`/api/users/${encodeURIComponent(userId)}/following`, {}, token),
+  voxListBlockedUsers: async (token) => httpJson('/api/users/blocked', {}, token),
+  voxGetPost: async (token, postId) =>
+    httpJson<VoxPost>(`/api/posts/${encodeURIComponent(postId)}`, {}, token).catch(() => null),
+  voxGetPersonalStats: async (token) => httpJson('/api/stats/me', {}, token),
   voxUpdateProfile: async (token, patch) =>
     httpJson('/api/users/me', { method: 'PATCH', body: JSON.stringify(patch) }, token),
   voxToggleFollow: async (token, targetUserId) => {

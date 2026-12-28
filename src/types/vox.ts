@@ -183,6 +183,18 @@ export interface VoxAdminStats {
   categoryCounts: { category: string; count: number }[];
 }
 
+export interface VoxPersonalStats {
+  postsCount: number;
+  draftsCount: number;
+  totalLikesReceived: number;
+  totalCommentsReceived: number;
+  totalSharesReceived: number;
+  followersCount: number;
+  followingCount: number;
+  kindBreakdown: { kind: VoxPostKind; count: number }[];
+  topPosts: { id: string; title: string; likesCount: number; commentsCount: number; sharesCount: number }[];
+}
+
 export const VOX_CATEGORIES = [
   'Général',
   'Voix & Récits',
