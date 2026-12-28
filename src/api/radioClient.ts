@@ -21,8 +21,26 @@ import type {
 } from '../types/radio';
 import type { VoxUser } from '../types/vox';
 import { getStoredToken } from './client';
+import { localRadioFallback } from './localRadioFallback';
 
 const GUEST_KEY_STORAGE = 'resono_radio_guest_id';
+
+class RadioApiUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RadioApiUnavailableError';
+  }
+}
+
+let fallbackUntilTs = 0;
+
+function shouldUseLocalDirectly(): boolean {
+  return Date.now() < fallbackUntilTs;
+}
+
+function markApiUnavailable(): void {
+  fallbackUntilTs = Date.now() + 30_000;
+}
 
 function getOrCreateGuestKey(): string {
   try {
@@ -46,17 +64,50 @@ async function radioFetch<T>(url: string, options: RequestInit = {}): Promise<T>
   const token = getStoredToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const resp = await fetch(url, { ...options, headers });
-  const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
+  let resp: Response;
+  try {
+    resp = await fetch(url, { ...options, headers });
+  } catch {
+    throw new RadioApiUnavailableError('Serveur radio inaccessible.');
+  }
+  const data = (await resp.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!resp.ok) {
+    if ((resp.status === 404 && !data?.error) || resp.status === 502 || resp.status === 503 || resp.status === 504) {
+      throw new RadioApiUnavailableError(`API radio indisponible (HTTP ${resp.status}).`);
+    }
     throw new Error(data?.error || `HTTP ${resp.status}`);
   }
+  if (data === null) {
+    throw new RadioApiUnavailableError('Réponse API radio invalide.');
+  }
+  fallbackUntilTs = 0;
   return data;
 }
 
+async function withRadioFallback<T>(remote: () => Promise<T>, local: () => T): Promise<T> {
+  if (shouldUseLocalDirectly()) return local();
+  try {
+    return await remote();
+  } catch (err) {
+    if (err instanceof RadioApiUnavailableError) {
+      markApiUnavailable();
+      return local();
+    }
+    throw err;
+  }
+}
+
 export const radioClient = {
-  getFacets: () => radioFetch<RadioFacets>('/api/radio/facets'),
-  getHighlights: () => radioFetch<RadioHighlights>('/api/radio/highlights'),
+  getFacets: () =>
+    withRadioFallback(
+      () => radioFetch<RadioFacets>('/api/radio/facets'),
+      () => localRadioFallback.getFacets()
+    ),
+  getHighlights: () =>
+    withRadioFallback(
+      () => radioFetch<RadioHighlights>('/api/radio/highlights'),
+      () => localRadioFallback.getHighlights()
+    ),
 
   listStations: (filters: RadioFilterState = {}) => {
     const qs = new URLSearchParams();
@@ -70,30 +121,56 @@ export const radioClient = {
     if (filters.sort) qs.set('sort', filters.sort);
     if (filters.limit) qs.set('limit', String(filters.limit));
     if (filters.offset) qs.set('offset', String(filters.offset));
-    return radioFetch<RadioListResponse>(`/api/radio/stations?${qs.toString()}`);
+    return withRadioFallback(
+      () => radioFetch<RadioListResponse>(`/api/radio/stations?${qs.toString()}`),
+      () => localRadioFallback.listStations(filters)
+    );
   },
 
   getStation: (stationId: string) =>
-    radioFetch<RadioStation>(`/api/radio/stations/${encodeURIComponent(stationId)}`),
-
-  recordPlay: (stationId: string, listenedSec = 0) =>
-    radioFetch<{ ok: boolean; historyId: string }>(
-      `/api/radio/stations/${encodeURIComponent(stationId)}/play`,
-      { method: 'POST', body: JSON.stringify({ listenedSec }) }
+    withRadioFallback(
+      () => radioFetch<RadioStation>(`/api/radio/stations/${encodeURIComponent(stationId)}`),
+      () => localRadioFallback.getStation(stationId)
     ),
 
-  listFavorites: () => radioFetch<RadioStation[]>('/api/radio/favorites'),
+  recordPlay: (stationId: string, listenedSec = 0) =>
+    withRadioFallback(
+      () =>
+        radioFetch<{ ok: boolean; historyId: string }>(
+          `/api/radio/stations/${encodeURIComponent(stationId)}/play`,
+          { method: 'POST', body: JSON.stringify({ listenedSec }) }
+        ),
+      () => localRadioFallback.recordPlay(stationId, listenedSec)
+    ),
+
+  listFavorites: () =>
+    withRadioFallback(
+      () => radioFetch<RadioStation[]>('/api/radio/favorites'),
+      () => localRadioFallback.listFavorites()
+    ),
   toggleFavorite: (stationId: string) =>
-    radioFetch<{ favorite: boolean; count: number }>(
-      `/api/radio/favorites/${encodeURIComponent(stationId)}/toggle`,
-      { method: 'POST' }
+    withRadioFallback(
+      () =>
+        radioFetch<{ favorite: boolean; count: number }>(
+          `/api/radio/favorites/${encodeURIComponent(stationId)}/toggle`,
+          { method: 'POST' }
+        ),
+      () => localRadioFallback.toggleFavorite(stationId)
     ),
 
   getHistory: () =>
-    radioFetch<{ entries: RadioHistoryEntry[]; stats: RadioHistoryStats | null; advanced: boolean }>(
-      '/api/radio/history'
+    withRadioFallback(
+      () =>
+        radioFetch<{ entries: RadioHistoryEntry[]; stats: RadioHistoryStats | null; advanced: boolean }>(
+          '/api/radio/history'
+        ),
+      () => localRadioFallback.getHistory()
     ),
-  clearHistory: () => radioFetch<{ ok: boolean }>('/api/radio/history', { method: 'DELETE' }),
+  clearHistory: () =>
+    withRadioFallback(
+      () => radioFetch<{ ok: boolean }>('/api/radio/history', { method: 'DELETE' }),
+      () => localRadioFallback.clearHistory()
+    ),
 
   listPlaylists: () => radioFetch<RadioPlaylist[]>('/api/radio/playlists'),
   createPlaylist: (name: string, description = '') =>
@@ -118,7 +195,11 @@ export const radioClient = {
       { method: 'DELETE' }
     ),
 
-  getPlan: () => radioFetch<RadioPlanInfo>('/api/radio/plan'),
+  getPlan: () =>
+    withRadioFallback(
+      () => radioFetch<RadioPlanInfo>('/api/radio/plan'),
+      () => localRadioFallback.getPlan()
+    ),
   saveAlarm: (config: Partial<RadioAlarmConfig>) =>
     radioFetch<RadioAlarmConfig>('/api/radio/plan/alarm', {
       method: 'POST',
