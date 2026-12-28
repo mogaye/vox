@@ -35,6 +35,91 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+const LOCAL_PROFILE_STORAGE_KEY = 'resono_local_profile';
+
+export function getStoredLocalProfile(): VoxUser | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<VoxUser>;
+    if (!parsed || typeof parsed.id !== 'string' || !parsed.id.startsWith('local_') || typeof parsed.displayName !== 'string') {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      handle: typeof parsed.handle === 'string' && parsed.handle ? parsed.handle : 'membre',
+      displayName: parsed.displayName,
+      email: '',
+      role: 'user',
+      bio: typeof parsed.bio === 'string' ? parsed.bio : '',
+      country: typeof parsed.country === 'string' ? parsed.country : '',
+      language: typeof parsed.language === 'string' ? parsed.language : 'fr',
+      avatarPath: typeof parsed.avatarPath === 'string' ? parsed.avatarPath : null,
+      coverPath: typeof parsed.coverPath === 'string' ? parsed.coverPath : null,
+      isSuspended: false,
+      createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+      followersCount: 0,
+      followingCount: 0,
+      postsCount: 0,
+      isFollowing: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredLocalProfile(user: VoxUser | null): void {
+  try {
+    if (user && user.id.startsWith('local_')) {
+      const safeProfile: VoxUser = {
+        ...user,
+        email: '',
+        role: 'user',
+      };
+      localStorage.setItem(LOCAL_PROFILE_STORAGE_KEY, JSON.stringify(safeProfile));
+    } else {
+      localStorage.removeItem(LOCAL_PROFILE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function createLocalProfile(firstName: string, lastName: string): VoxUser {
+  const cleanFirst = firstName.trim();
+  const cleanLast = lastName.trim();
+  const displayName = `${cleanFirst} ${cleanLast}`.trim();
+  const asciiSlug = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 18);
+  const h1 = asciiSlug(cleanFirst);
+  const h2 = asciiSlug(cleanLast);
+  const baseHandle = [h1, h2].filter(Boolean).join('.') || 'membre';
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return {
+    id: `local_${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)}`,
+    handle: baseHandle.length >= 2 ? baseHandle : `${baseHandle}_${suffix}`,
+    displayName,
+    email: '',
+    role: 'user',
+    bio: '',
+    country: '',
+    language: 'fr',
+    avatarPath: null,
+    coverPath: null,
+    isSuspended: false,
+    createdAt: Date.now(),
+    followersCount: 0,
+    followingCount: 0,
+    postsCount: 0,
+    isFollowing: false,
+  };
+}
+
 async function httpJson<T>(
   url: string,
   options: RequestInit = {},

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { Playlist } from '../types/audio';
 import type { VoxCollection, VoxConversation, VoxPost, VoxUser } from '../types/vox';
-import { getVoxClient } from '../api/client';
+import { getVoxClient, setStoredLocalProfile } from '../api/client';
 import { formatDurationLong, getVoxMediaUrl } from '../utils/format';
 import { buildVoxShareUrl } from '../utils/voxRouter';
 import { VoxAvatar, VoxEmptyIllustration } from '../components/VoxGraphics';
@@ -110,6 +110,14 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = async () => {
+    const isOwnLocal =
+      currentUser?.id.startsWith('local_') &&
+      (targetId === currentUser.id || (profileHandle && profileHandle === currentUser.handle));
+    if (isOwnLocal) {
+      setProfile(currentUser);
+      setPosts([]);
+      return;
+    }
     const resolvedUser = profileHandle
       ? await client.voxGetUserByHandle(token, profileHandle)
       : targetId
@@ -636,6 +644,23 @@ export const VoxProfilePage: React.FC<VoxProfilePageProps> = ({
                 <button
                   className="btn btn-primary"
                   onClick={async () => {
+                    if (profile.id.startsWith('local_')) {
+                      const updated: VoxUser = {
+                        ...profile,
+                        displayName: editName.trim() || profile.displayName,
+                        bio: editBio,
+                        country: editCountry,
+                        language: editLang,
+                        avatarPath: editAvatar ?? profile.avatarPath,
+                        coverPath: editCover ?? profile.coverPath,
+                      };
+                      setStoredLocalProfile(updated);
+                      onProfileUpdated(updated);
+                      setProfile(updated);
+                      setEditing(false);
+                      onToast('Profil mis à jour.');
+                      return;
+                    }
                     if (!token) return;
                     const updated = await client.voxUpdateProfile(token, {
                       displayName: editName,

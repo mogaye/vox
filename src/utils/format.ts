@@ -94,6 +94,7 @@ export function getTrackStreamUrl(trackId: string): string {
 
 export function getVoxMediaUrl(relPath: string | null | undefined): string | null {
   if (!relPath) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(relPath)) return relPath;
   const normalized = relPath.replace(/^\/+/, '');
   if (isElectronRuntime()) {
     return `aether-media://vox/${normalized}`;

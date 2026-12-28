@@ -45,7 +45,7 @@ import type {
   VoxUser,
 } from './types/vox';
 import { CATEGORY_LABELS, DEFAULT_FILTERS, FLUID_PRESETS } from './types/audio';
-import { getStoredToken, getVoxClient, setStoredToken } from './api/client';
+import { getStoredLocalProfile, getStoredToken, getVoxClient, setStoredLocalProfile, setStoredToken } from './api/client';
 import { useAudioPlayer } from './store/useAudioPlayer';
 import { useSocialAudioPlayer } from './store/useSocialAudioPlayer';
 import { useRadioPlayer } from './store/useRadioPlayer';
@@ -435,28 +435,30 @@ export const App: React.FC = () => {
       const activeTab = tabOverride ?? feedTab;
       setSocialLoading(true);
       try {
+        const localProfile = getStoredLocalProfile();
         const [authInfo, feedPosts, usersList, webInfo] = await Promise.all([
-          client.voxAuthStatus(activeToken),
-          client.voxListFeed(activeToken, { tab: activeTab, status: 'published' }),
+          client.voxAuthStatus(activeToken).catch(() => ({ user: null, usersCount: 0 })),
+          client.voxListFeed(activeToken, { tab: activeTab, status: 'published' }).catch(() => [] as VoxPost[]),
           client.voxListUsers(activeToken, '').catch(() => [] as VoxUser[]),
           client.voxWebInfo().catch(() => ({ port: null, url: null })),
         ]);
         setUsersCount(authInfo.usersCount);
-        setCurrentUser(authInfo.user);
         setPosts(feedPosts);
         setSuggestedUsers(usersList);
         if (webInfo.url) setWebUrl(webInfo.url);
 
         if (activeToken && authInfo.user) {
+          setStoredLocalProfile(null);
+          setCurrentUser(authInfo.user);
           const [draftList, cols, convs, notifs] = await Promise.all([
             client.voxListFeed(activeToken, {
               tab: 'world',
               authorId: authInfo.user.id,
               status: 'draft',
-            }),
-            client.voxListCollections(activeToken),
-            client.voxListConversations(activeToken, false),
-            client.voxListNotifications(activeToken),
+            }).catch(() => [] as VoxPost[]),
+            client.voxListCollections(activeToken).catch(() => [] as VoxCollection[]),
+            client.voxListConversations(activeToken, false).catch(() => [] as VoxConversation[]),
+            client.voxListNotifications(activeToken).catch(() => [] as VoxNotification[]),
           ]);
           setDrafts(draftList);
           setCollections(cols);
@@ -467,6 +469,7 @@ export const App: React.FC = () => {
             setStoredToken(null);
             setToken(null);
           }
+          setCurrentUser(localProfile);
           setDrafts([]);
           setCollections([]);
           setConversations([]);
@@ -957,6 +960,7 @@ export const App: React.FC = () => {
       await client.voxLogout(token).catch(() => {});
     }
     setStoredToken(null);
+    setStoredLocalProfile(null);
     setToken(null);
     setCurrentUser(null);
     await refreshSocial(null);
@@ -2239,12 +2243,21 @@ export const App: React.FC = () => {
           initialMode={authModalMode}
           usersCount={usersCount}
           onAuthenticated={async (user, newToken) => {
-            setStoredToken(newToken);
-            setToken(newToken);
-            setCurrentUser(user);
-            setAuthModalMode(null);
-            await refreshSocial(newToken);
-            showToast(`Bienvenue sur VOX, ${user.displayName} !`);
+            if (newToken) {
+              setStoredLocalProfile(null);
+              setStoredToken(newToken);
+              setToken(newToken);
+              setCurrentUser(user);
+              setAuthModalMode(null);
+              await refreshSocial(newToken);
+            } else {
+              setStoredToken(null);
+              setStoredLocalProfile(user);
+              setToken(null);
+              setCurrentUser(user);
+              setAuthModalMode(null);
+            }
+            showToast(`Bienvenue sur RESONO, ${user.displayName} !`);
           }}
           onClose={() => setAuthModalMode(null)}
         />
