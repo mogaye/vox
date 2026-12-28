@@ -72,7 +72,7 @@ export class VoxSocialService {
         id TEXT PRIMARY KEY,
         handle TEXT NOT NULL UNIQUE,
         display_name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
+        email TEXT UNIQUE,
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'user',
         bio TEXT NOT NULL DEFAULT '',
@@ -324,6 +324,48 @@ export class VoxSocialService {
       );
       CREATE INDEX IF NOT EXISTS idx_vox_page_posts_page ON vox_page_posts(page_id, created_at DESC);
     `);
+
+    // Migration idempotente : autoriser email NULL pour permettre les comptes sans adresse e-mail
+    const userCols = this.db.prepare('PRAGMA table_info(vox_users)').all() as Array<{ name: string; notnull: number }>;
+    const emailCol = userCols.find((c) => c.name === 'email');
+    if (emailCol && Number(emailCol.notnull) === 1) {
+      this.db.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        this.db.exec(`
+          BEGIN TRANSACTION;
+          CREATE TABLE vox_users_new (
+            id TEXT PRIMARY KEY,
+            handle TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL,
+            email TEXT UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'user',
+            bio TEXT NOT NULL DEFAULT '',
+            country TEXT NOT NULL DEFAULT '',
+            language TEXT NOT NULL DEFAULT 'fr',
+            avatar_path TEXT,
+            cover_path TEXT,
+            is_suspended INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+          );
+          INSERT INTO vox_users_new (id, handle, display_name, email, password_hash, role, bio, country, language, avatar_path, cover_path, is_suspended, created_at)
+          SELECT id, handle, display_name, NULLIF(TRIM(email), ''), password_hash, role, bio, country, language, avatar_path, cover_path, is_suspended, created_at
+          FROM vox_users;
+          DROP TABLE vox_users;
+          ALTER TABLE vox_users_new RENAME TO vox_users;
+          COMMIT;
+        `);
+      } catch (err) {
+        try {
+          this.db.exec('ROLLBACK;');
+        } catch {
+          // ignore
+        }
+        throw err;
+      } finally {
+        this.db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
   }
 
   // ===================== STOCKAGE DES MÉDIAS SOCIAUX (SÉPARÉS DES FICHIERS PERSONNELS) =====================
@@ -404,7 +446,7 @@ export class VoxSocialService {
       id,
       handle: String(r.handle),
       displayName: String(r.display_name),
-      email: String(r.email),
+      email: r.email !== null && r.email !== undefined ? String(r.email) : '',
       role: String(r.role) as 'admin' | 'user',
       bio: String(r.bio ?? ''),
       country: String(r.country ?? ''),
@@ -423,7 +465,7 @@ export class VoxSocialService {
   registerUser(params: {
     handle: string;
     displayName: string;
-    email: string;
+    email?: string;
     password: string;
     country?: string;
     language?: string;
@@ -432,22 +474,31 @@ export class VoxSocialService {
     const cleanHandle = params.handle
       .trim()
       .toLowerCase()
+      .replace(/^@/, '')
       .replace(/[^a-z0-9_.-]/g, '');
-    const cleanEmail = params.email.trim().toLowerCase();
+    const cleanEmail = (params.email ?? '').trim().toLowerCase();
     const displayName = params.displayName.trim();
 
     if (cleanHandle.length < 2) throw new Error('L’identifiant doit contenir au moins 2 caractères.');
     if (!displayName) throw new Error('Le nom d’affichage est requis.');
-    if (!cleanEmail.includes('@')) throw new Error('Adresse e-mail invalide.');
+    if (cleanEmail && !cleanEmail.includes('@')) throw new Error('Adresse e-mail invalide.');
     if (params.password.length < 6) {
       throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
     }
 
-    const dup = this.db
-      .prepare('SELECT id FROM vox_users WHERE handle = ? OR email = ?')
-      .get(cleanHandle, cleanEmail);
-    if (dup) {
-      throw new Error('Cet identifiant ou cette adresse e-mail est déjà utilisé.');
+    const dupHandle = this.db
+      .prepare('SELECT id FROM vox_users WHERE handle = ?')
+      .get(cleanHandle);
+    if (dupHandle) {
+      throw new Error('Cet identifiant est déjà utilisé.');
+    }
+    if (cleanEmail) {
+      const dupEmail = this.db
+        .prepare('SELECT id FROM vox_users WHERE email = ?')
+        .get(cleanEmail);
+      if (dupEmail) {
+        throw new Error('Cette adresse e-mail est déjà utilisée.');
+      }
     }
 
     // Le tout premier compte inscrit explicitement obtient le rôle administrateur pour modérer la plateforme ;
@@ -466,7 +517,7 @@ export class VoxSocialService {
         id,
         cleanHandle,
         displayName,
-        cleanEmail,
+        cleanEmail || null,
         pwHash,
         isFirstAccount ? 'admin' : 'user',
         (params.bio ?? '').trim(),
@@ -487,8 +538,11 @@ export class VoxSocialService {
 
   loginUser(identifier: string, password: string): { user: VoxUser; token: string } {
     const clean = identifier.trim().toLowerCase().replace(/^@/, '');
+    if (!clean) {
+      throw new Error('Identifiant ou mot de passe incorrect.');
+    }
     const row = this.db
-      .prepare('SELECT * FROM vox_users WHERE handle = ? OR email = ?')
+      .prepare('SELECT * FROM vox_users WHERE handle = ? OR (email IS NOT NULL AND email = ?)')
       .get(clean, clean) as Record<string, unknown> | undefined;
 
     if (!row || !verifyPassword(password, String(row.password_hash))) {

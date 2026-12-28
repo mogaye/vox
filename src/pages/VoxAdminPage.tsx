@@ -347,7 +347,7 @@ export const VoxAdminPage: React.FC<VoxAdminPageProps> = ({
                       )}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      {u.email} · {u.country || 'International'} · {u.postsCount ?? 0} publications · {u.followersCount ?? 0} abonnés
+                      {u.email ? `${u.email} · ` : ''}{u.country || 'International'} · {u.postsCount ?? 0} publications · {u.followersCount ?? 0} abonnés
                     </div>
                   </div>
                 </div>

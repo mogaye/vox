@@ -22,7 +22,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regStep, setRegStep] = useState<1 | 2 | 3>(1);
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [country, setCountry] = useState('France');
@@ -54,8 +53,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (mode === 'register' && regStep < 3) {
       if (regStep === 1) {
         const cleanHandle = handle.trim().toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_.-]/g, '');
-        if (!displayName.trim() || cleanHandle.length < 2 || !email.trim().includes('@') || password.length < 6) {
-          triggerShake('Complétez nom, @pseudo (2 car. a-z/0-9 min.), e-mail valide et mot de passe (6 car. min.).');
+        if (!displayName.trim() || cleanHandle.length < 2 || password.length < 6) {
+          triggerShake('Complétez nom affiché, @pseudo (2 car. a-z/0-9 min.) et mot de passe (6 car. min.).');
           return;
         }
       }
@@ -72,7 +71,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const res = await client.voxRegister({
           handle: handle.trim().replace(/^@/, '').toLowerCase(),
           displayName: displayName.trim(),
-          email: email.trim(),
           password,
           country: country.trim(),
           language,
@@ -193,7 +191,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <>
                 <input
                   className="select-input"
-                  placeholder="Identifiant (@pseudo) ou e-mail"
+                  placeholder="Identifiant (@pseudo)"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   required
@@ -235,14 +233,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                   />
                 </div>
-                <input
-                  className="select-input"
-                  type="email"
-                  placeholder="Adresse e-mail"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
                 <input
                   className="select-input"
                   type="password"

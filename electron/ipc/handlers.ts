@@ -467,7 +467,7 @@ export function registerIpcHandlers(params: {
       input: {
         handle: string;
         displayName: string;
-        email: string;
+        email?: string;
         password: string;
         country?: string;
         language?: string;

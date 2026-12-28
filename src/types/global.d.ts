@@ -128,7 +128,7 @@ export interface AetherAPI {
   voxRegister: (input: {
     handle: string;
     displayName: string;
-    email: string;
+    email?: string;
     password: string;
     country?: string;
     language?: string;

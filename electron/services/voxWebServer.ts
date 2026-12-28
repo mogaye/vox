@@ -214,7 +214,7 @@ export class VoxWebServer {
               const result = this.vox.registerUser({
                 handle: String(b.handle ?? ''),
                 displayName: String(b.displayName ?? ''),
-                email: String(b.email ?? ''),
+                email: typeof b.email === 'string' && b.email.trim() ? b.email : undefined,
                 password: String(b.password ?? ''),
                 country: typeof b.country === 'string' ? b.country : '',
                 language: typeof b.language === 'string' ? b.language : 'fr',
