@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoxPost } from '../types/vox';
 import { getVoxMediaUrl } from '../utils/format';
 
-export function useSocialAudioPlayer() {
+export function useSocialAudioPlayer(options?: { onEnded?: () => void }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onEndedRef = useRef<(() => void) | undefined>(options?.onEnded);
+  onEndedRef.current = options?.onEnded;
   const [activePost, setActivePost] = useState<VoxPost | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -86,6 +88,7 @@ export function useSocialAudioPlayer() {
     const onEnd = () => {
       setIsPlaying(false);
       setCurrentTime(0);
+      onEndedRef.current?.();
     };
     el.addEventListener('timeupdate', onTime);
     el.addEventListener('durationchange', onDur);

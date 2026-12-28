@@ -67,13 +67,15 @@ export function useAudioPlayer(options: {
       setPlaybackError(null);
 
       // Sauvegarder la progression de la piste précédente si elle jouait
-      if (currentTrackRef.current && currentTrackRef.current.id !== track.id) {
-        await getVoxClient().updatePlaybackProgress(
-          currentTrackRef.current.id,
-          el.currentTime || 0,
-          Number.isFinite(el.duration) ? el.duration : currentTrackRef.current.durationSec,
-          false
-        );
+      if (currentTrackRef.current && currentTrackRef.current.id !== track.id && !currentTrackRef.current.id.startsWith('browser-')) {
+        await getVoxClient()
+          .updatePlaybackProgress(
+            currentTrackRef.current.id,
+            el.currentTime || 0,
+            Number.isFinite(el.duration) ? el.duration : currentTrackRef.current.durationSec,
+            false
+          )
+          .catch(() => {});
       }
 
       if (newQueue && newQueue.length > 0) {
@@ -116,8 +118,10 @@ export function useAudioPlayer(options: {
       try {
         await el.play();
         setIsPlaying(true);
-        await getVoxClient().recordPlayStart(track.id);
-        options.onTrackUpdated?.();
+        if (!track.id.startsWith('browser-')) {
+          await getVoxClient().recordPlayStart(track.id).catch(() => {});
+          options.onTrackUpdated?.();
+        }
       } catch (err) {
         setIsPlaying(false);
         setPlaybackError(
@@ -233,6 +237,20 @@ export function useAudioPlayer(options: {
     if (el && !el.paused) {
       el.pause();
       setIsPlaying(false);
+    }
+  }, []);
+
+  const resumeLocalAudio = useCallback(async () => {
+    const el = audioRef.current;
+    if (!el || !currentTrackRef.current) return false;
+    if (!el.paused) return true;
+    try {
+      await el.play();
+      setIsPlaying(true);
+      setPlaybackError(null);
+      return true;
+    } catch {
+      return false;
     }
   }, []);
 
@@ -397,6 +415,7 @@ export function useAudioPlayer(options: {
     playTrack,
     togglePlayPause,
     pauseLocalAudio,
+    resumeLocalAudio,
     seek,
     skipBy,
     playNext,

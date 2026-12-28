@@ -70,7 +70,19 @@ export function getArtworkUrl(artworkPath: string | null): string | null {
   return `/media/artwork/${encodeURIComponent(name)}`;
 }
 
+const localBlobUrls = new Map<string, string>();
+
+export function registerLocalBlobUrl(trackId: string, blobUrl: string): void {
+  const prev = localBlobUrls.get(trackId);
+  if (prev && prev !== blobUrl) {
+    URL.revokeObjectURL(prev);
+  }
+  localBlobUrls.set(trackId, blobUrl);
+}
+
 export function getTrackStreamUrl(trackId: string): string {
+  const blobUrl = localBlobUrls.get(trackId);
+  if (blobUrl) return blobUrl;
   if (isElectronRuntime()) {
     return `aether-media://track/${encodeURIComponent(trackId)}`;
   }

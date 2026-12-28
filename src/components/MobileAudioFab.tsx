@@ -11,9 +11,11 @@ import {
   ListMusic,
   Mic,
   Music2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { AppPage, ScanProgress } from '../types/audio';
+import { isElectronRuntime } from '../utils/format';
 
 interface MobileAudioFabProps {
   activePage: AppPage;
@@ -27,6 +29,7 @@ interface MobileAudioFabProps {
   onNavigate: (page: AppPage) => void;
   onTriggerScan: () => void;
   onResumeScan: () => void;
+  onImportBrowserAudio?: (files: FileList) => void;
 }
 
 interface FabPos {
@@ -69,8 +72,17 @@ function loadSavedPos(): FabPos {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { side?: 'left' | 'right'; yRatio?: number };
-    const x = parsed.side === 'left' ? EDGE_MARGIN : w - FAB_SIZE - EDGE_MARGIN;
+    const parsed = JSON.parse(raw) as {
+      xRatio?: number;
+      yRatio?: number;
+      side?: 'left' | 'right';
+    };
+    const x =
+      typeof parsed.xRatio === 'number'
+        ? parsed.xRatio * w
+        : parsed.side === 'left'
+          ? EDGE_MARGIN
+          : w - FAB_SIZE - EDGE_MARGIN;
     const y = typeof parsed.yRatio === 'number' ? parsed.yRatio * h : h * 0.68;
     return clampPos(x, y);
   } catch {
@@ -81,9 +93,9 @@ function loadSavedPos(): FabPos {
 function savePos(pos: FabPos): void {
   try {
     const { w, h } = getEffectiveViewport();
-    const side = pos.x + FAB_SIZE / 2 < w / 2 ? 'left' : 'right';
+    const xRatio = w > 0 ? pos.x / w : 0.85;
     const yRatio = h > 0 ? pos.y / h : 0.68;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ side, yRatio }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ xRatio, yRatio }));
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -101,10 +113,13 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
   onNavigate,
   onTriggerScan,
   onResumeScan,
+  onImportBrowserAudio,
 }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<FabPos>(() => loadSavedPos());
   const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isWeb = !isElectronRuntime();
 
   const dragRef = useRef<{
     pointerId: number;
@@ -172,11 +187,8 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
       return;
     }
 
-    const { w } = getEffectiveViewport();
     setPos((prev) => {
-      const snappedX =
-        prev.x + FAB_SIZE / 2 < w / 2 ? EDGE_MARGIN : Math.max(EDGE_MARGIN, w - FAB_SIZE - EDGE_MARGIN);
-      const next = clampPos(snappedX, prev.y);
+      const next = clampPos(prev.x, prev.y);
       savePos(next);
       return next;
     });
@@ -284,42 +296,74 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
               })}
             </div>
 
-            <div className="vox-m-audio-sheet-footer">
-              <div className="vox-m-audio-sheet-status">
-                <Activity size={12} />
-                <span>
-                  {isScanning
-                    ? `${scanProgress.analyzedCount}/${scanProgress.detectedCount} analysés`
-                    : scanProgress.status === 'paused' || hasPendingScan
-                      ? 'Analyse interrompue'
-                      : `${totalTracks} fichier${totalTracks > 1 ? 's' : ''} local${totalTracks > 1 ? 'ux' : ''}`}
-                </span>
-              </div>
-              {scanProgress.status === 'paused' || hasPendingScan ? (
-                <button
-                  type="button"
-                  className="vox-m-cta-primary vox-m-cta-sm"
-                  onClick={() => {
-                    onResumeScan();
-                    setOpen(false);
-                  }}
-                >
-                  Reprendre
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="vox-m-cta-secondary vox-m-cta-sm"
-                  style={{ height: 30, fontSize: 11.5, padding: '0 11px' }}
-                  onClick={() => {
-                    onTriggerScan();
-                    setOpen(false);
-                  }}
-                  disabled={isScanning}
-                >
-                  {isScanning ? 'Analyse…' : 'Rescanner'}
-                </button>
+            <div className="vox-m-audio-sheet-footer" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 7 }}>
+              {isWeb && onImportBrowserAudio && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="audio/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        onImportBrowserAudio(e.target.files);
+                        e.target.value = '';
+                        setOpen(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="vox-m-cta-primary vox-m-cta-sm"
+                    style={{ width: '100%', height: 34 }}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={13} /> Ajouter des audios du téléphone
+                  </button>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.35, textAlign: 'center' }}>
+                    Sur navigateur mobile, le téléphone exige de choisir vos fichiers audio manuellement.
+                  </div>
+                </>
               )}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div className="vox-m-audio-sheet-status">
+                  <Activity size={12} />
+                  <span>
+                    {isScanning
+                      ? `${scanProgress.analyzedCount}/${scanProgress.detectedCount} analysés`
+                      : scanProgress.status === 'paused' || hasPendingScan
+                        ? 'Analyse interrompue'
+                        : `${totalTracks} fichier${totalTracks > 1 ? 's' : ''} local${totalTracks > 1 ? 'ux' : ''}`}
+                  </span>
+                </div>
+                {!isWeb &&
+                  (scanProgress.status === 'paused' || hasPendingScan ? (
+                    <button
+                      type="button"
+                      className="vox-m-cta-primary vox-m-cta-sm"
+                      onClick={() => {
+                        onResumeScan();
+                        setOpen(false);
+                      }}
+                    >
+                      Reprendre
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="vox-m-cta-secondary vox-m-cta-sm"
+                      style={{ height: 30, fontSize: 11.5, padding: '0 11px' }}
+                      onClick={() => {
+                        onTriggerScan();
+                        setOpen(false);
+                      }}
+                      disabled={isScanning}
+                    >
+                      {isScanning ? 'Analyse…' : 'Rescanner'}
+                    </button>
+                  ))}
+              </div>
             </div>
           </div>
         </div>

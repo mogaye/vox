@@ -84,7 +84,7 @@ import { FoldersPage } from './pages/FoldersPage';
 import { FavoritesPage, HistoryPage, RecentPage } from './pages/CollectionPages';
 import { TranscriptionsPage } from './pages/TranscriptionsPage';
 import { SettingsPage, StoragePage } from './pages/StorageAndSettingsPages';
-import { getDisplayTitle } from './utils/format';
+import { getDisplayTitle, registerLocalBlobUrl } from './utils/format';
 import {
   parseRouteFromLocation,
   runWithViewTransition,
@@ -247,6 +247,9 @@ export const App: React.FC = () => {
   const [transcriptionMsg, setTranscriptionMsg] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const browserTracksRef = useRef<AudioTrack[]>([]);
+  const resumeLocalAfterSocialRef = useRef(false);
+  const resumeLocalFnRef = useRef<() => Promise<boolean>>(async () => false);
 
   const changeMiniPlayerMode = useCallback((mode: FloatingPlayerMode) => {
     setMiniPlayerMode(mode);
@@ -385,11 +388,12 @@ export const App: React.FC = () => {
       client.listPlaylists(),
       client.hasPendingScan(),
     ]);
+    const merged = [...browserTracksRef.current, ...tr];
     setFolders(f);
-    setAllTracks(tr);
+    setAllTracks(merged);
     setPlaylists(pls);
     setHasPendingScan(pending);
-    setInspectedTrack((curr) => (curr ? tr.find((x) => x.id === curr.id) ?? curr : tr[0] ?? null));
+    setInspectedTrack((curr) => (curr ? merged.find((x) => x.id === curr.id) ?? curr : merged[0] ?? null));
   }, [client]);
 
   const refreshSocial = useCallback(
@@ -450,7 +454,16 @@ export const App: React.FC = () => {
     onTrackUpdated: refreshLibrary,
   });
 
-  const socialPlayer = useSocialAudioPlayer();
+  resumeLocalFnRef.current = player.resumeLocalAudio;
+
+  const socialPlayer = useSocialAudioPlayer({
+    onEnded: () => {
+      if (resumeLocalAfterSocialRef.current) {
+        resumeLocalAfterSocialRef.current = false;
+        resumeLocalFnRef.current().catch(() => {});
+      }
+    },
+  });
 
   useEffect(() => {
     let unsubScan: (() => void) | undefined;
@@ -516,7 +529,16 @@ export const App: React.FC = () => {
     let cancelled = false;
     client.queryLibrary(filters, sort).then((res) => {
       if (cancelled) return;
-      setFilteredTracks(res.tracks);
+      const q = filters.searchQuery.trim().toLowerCase();
+      const matchingBrowser = q
+        ? browserTracksRef.current.filter(
+            (t) =>
+              t.fileName.toLowerCase().includes(q) ||
+              (t.tagTitle ?? '').toLowerCase().includes(q) ||
+              (t.tagArtist ?? '').toLowerCase().includes(q)
+          )
+        : browserTracksRef.current;
+      setFilteredTracks([...matchingBrowser, ...res.tracks]);
       setSnippetMatches(res.matchedTranscriptSnippets);
       setInterpretedSummary(res.interpretedFiltersSummary);
     });
@@ -652,6 +674,7 @@ export const App: React.FC = () => {
   }, [client, settings.fluidPresetId]);
 
   const handlePlayFromList = (track: AudioTrack, startAtSec?: number, customQueue?: AudioTrack[]) => {
+    resumeLocalAfterSocialRef.current = false;
     socialPlayer.pauseSocialAudio();
     setInspectedTrack(track);
     player.playTrack(track, customQueue ?? filteredTracks, startAtSec);
@@ -659,11 +682,91 @@ export const App: React.FC = () => {
   };
 
   const handleToggleSocialAudio = (post: VoxPost) => {
+    const isSwitchingToPlay =
+      socialPlayer.activePost?.id !== post.id || !socialPlayer.isPlaying;
     socialPlayer.togglePostAudio(post, () => {
+      if (isSwitchingToPlay && player.isPlaying) {
+        resumeLocalAfterSocialRef.current = true;
+      }
       player.pauseLocalAudio();
     });
     if (miniPlayerMode === 'hidden') changeMiniPlayerMode('compact');
   };
+
+  const handleImportBrowserAudio = useCallback(
+    (files: FileList) => {
+      const now = Date.now();
+      const added: AudioTrack[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|flac|aac|opus|webm)$/i.test(file.name)) {
+          continue;
+        }
+        const id = `browser-${now}-${i}-${Math.random().toString(36).slice(2, 7)}`;
+        const blobUrl = URL.createObjectURL(file);
+        registerLocalBlobUrl(id, blobUrl);
+        const dotIdx = file.name.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '.mp3';
+        const baseName = dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name;
+        added.push({
+          id,
+          path: file.name,
+          fileName: file.name,
+          folderPath: 'Téléphone',
+          authorizedRootId: 'browser',
+          extension: ext,
+          format: ext.replace('.', '').toUpperCase() || 'AUDIO',
+          sizeBytes: file.size,
+          durationSec: null,
+          bitrate: null,
+          sampleRate: null,
+          channels: null,
+          codec: null,
+          contentHash: null,
+          createdAtFs: file.lastModified || now,
+          modifiedAtFs: file.lastModified || now,
+          addedAt: now,
+          lastPlayedAt: null,
+          playCount: 0,
+          resumePositionSec: 0,
+          playState: 'unplayed',
+          isFavorite: false,
+          listenLater: false,
+          isMissing: false,
+          tagTitle: baseName,
+          tagArtist: 'Appareil local',
+          tagAlbum: null,
+          tagGenre: null,
+          tagYear: null,
+          tagComment: null,
+          artworkPath: null,
+          hasMetadata: false,
+          detectedLanguage: null,
+          category: 'music',
+          subcategory: 'other_music',
+          classificationConfidence: 1,
+          classificationSource: 'manual',
+          classificationReason: 'Importé depuis l’appareil',
+          acousticProfile: null,
+          transcriptStatus: 'none',
+          transcriptLanguage: null,
+          transcriptError: null,
+          transcriptPreview: null,
+        });
+      }
+      if (added.length === 0) {
+        showToast('Aucun fichier audio compatible sélectionné.');
+        return;
+      }
+      browserTracksRef.current = [...added, ...browserTracksRef.current];
+      setAllTracks((prev) => [...added, ...prev]);
+      setFilteredTracks((prev) => [...added, ...prev]);
+      setInspectedTrack(added[0]);
+      showToast(`${added.length} audio${added.length > 1 ? 's' : ''} ajouté${added.length > 1 ? 's' : ''} à la bibliothèque.`);
+      navigateTo('all');
+    },
+    [navigateTo, showToast]
+  );
 
   const handleOpenComposer = (kind: VoxPostKind = 'text', draft?: VoxPost | null) => {
     if (!currentUser || !token) {
@@ -1654,6 +1757,7 @@ export const App: React.FC = () => {
                 onNavigate={navigateTo}
                 onTriggerScan={() => client.startScan().then(refreshLibrary)}
                 onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
+                onImportBrowserAudio={handleImportBrowserAudio}
               />
               <MobileBottomNav
                 activePage={activePage}
