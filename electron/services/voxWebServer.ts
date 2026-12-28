@@ -2,7 +2,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LibraryDatabase } from './database.js';
+import type { RadioDatabase } from './radioDatabase.js';
 import type { VoxSocialService } from './voxSocial.js';
+import type { RadioPlanTier, RadioStationInput, RadioStatus } from '../../src/types/radio.js';
 import { MIME_BY_EXT, ensurePlayableLocalPath } from './mediaUtils.js';
 import { isPathWithinAuthorizedFolders } from './permissions.js';
 import { buildPlaylistList, getPlaylistTracks } from './smartPlaylists.js';
@@ -104,7 +106,8 @@ export class VoxWebServer {
     private distDir: string,
     private voxMediaDir: string,
     private artworkCacheDir: string,
-    private transcodeCacheDir: string
+    private transcodeCacheDir: string,
+    private radioDb?: RadioDatabase
   ) {}
 
   getPort(): number | null {
@@ -531,6 +534,104 @@ export class VoxWebServer {
             return;
           }
 
+          // Groupes communautaires
+          if (pathname.startsWith('/api/groups')) {
+            try {
+              if (pathname === '/api/groups' && method === 'GET') {
+                sendJson(res, 200, this.vox.listGroups(viewer?.id ?? null, url.searchParams.get('q') ?? ''));
+                return;
+              }
+              if (pathname === '/api/groups' && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise pour créer un groupe.');
+                const b = await readJsonBody(req);
+                sendJson(
+                  res,
+                  201,
+                  this.vox.createGroup(viewer.id, {
+                    name: String(b.name ?? ''),
+                    description: String(b.description ?? ''),
+                    category: String(b.category ?? 'Général'),
+                    privacy: b.privacy === 'private' ? 'private' : 'public',
+                  })
+                );
+                return;
+              }
+              if (pathname.startsWith('/api/groups/') && pathname.endsWith('/join') && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise.');
+                const gid = pathname.slice('/api/groups/'.length, -'/join'.length);
+                sendJson(res, 200, this.vox.toggleGroupMembership(gid, viewer.id));
+                return;
+              }
+              if (pathname.startsWith('/api/groups/') && pathname.endsWith('/posts') && method === 'GET') {
+                const gid = pathname.slice('/api/groups/'.length, -'/posts'.length);
+                sendJson(res, 200, this.vox.listGroupPosts(gid, viewer?.id ?? null));
+                return;
+              }
+              if (pathname.startsWith('/api/groups/') && pathname.endsWith('/posts') && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise.');
+                const gid = pathname.slice('/api/groups/'.length, -'/posts'.length);
+                const b = await readJsonBody(req);
+                sendJson(res, 201, this.vox.createGroupPost(gid, viewer.id, String(b.body ?? '')));
+                return;
+              }
+              return sendError(res, 404, 'Route groupe introuvable.');
+            } catch (grpErr) {
+              const msg = grpErr instanceof Error ? grpErr.message : 'Erreur groupe';
+              const lower = msg.toLowerCase();
+              const status = lower.includes('introuvable') ? 404 : lower.includes('rejoignez') ? 403 : 400;
+              return sendError(res, status, msg);
+            }
+          }
+
+          // Pages suivies / publiques
+          if (pathname.startsWith('/api/pages')) {
+            try {
+              if (pathname === '/api/pages' && method === 'GET') {
+                const onlyFollowed = url.searchParams.get('followed') === '1';
+                sendJson(res, 200, this.vox.listPages(viewer?.id ?? null, url.searchParams.get('q') ?? '', onlyFollowed));
+                return;
+              }
+              if (pathname === '/api/pages' && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise pour créer une page.');
+                const b = await readJsonBody(req);
+                sendJson(
+                  res,
+                  201,
+                  this.vox.createPage(viewer.id, {
+                    name: String(b.name ?? ''),
+                    category: String(b.category ?? 'Général'),
+                    description: String(b.description ?? ''),
+                  })
+                );
+                return;
+              }
+              if (pathname.startsWith('/api/pages/') && pathname.endsWith('/follow') && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise.');
+                const pid = pathname.slice('/api/pages/'.length, -'/follow'.length);
+                sendJson(res, 200, this.vox.togglePageFollow(pid, viewer.id));
+                return;
+              }
+              if (pathname.startsWith('/api/pages/') && pathname.endsWith('/posts') && method === 'GET') {
+                const pid = pathname.slice('/api/pages/'.length, -'/posts'.length);
+                sendJson(res, 200, this.vox.listPagePosts(pid, viewer?.id ?? null));
+                return;
+              }
+              if (pathname.startsWith('/api/pages/') && pathname.endsWith('/posts') && method === 'POST') {
+                if (!viewer) return sendError(res, 401, 'Connexion requise.');
+                const pid = pathname.slice('/api/pages/'.length, -'/posts'.length);
+                const b = await readJsonBody(req);
+                sendJson(res, 201, this.vox.createPagePost(pid, viewer.id, String(b.body ?? '')));
+                return;
+              }
+              return sendError(res, 404, 'Route page introuvable.');
+            } catch (pageErr) {
+              const msg = pageErr instanceof Error ? pageErr.message : 'Erreur page';
+              const lower = msg.toLowerCase();
+              const status = lower.includes('introuvable') ? 404 : lower.includes('seul le créateur') ? 403 : 400;
+              return sendError(res, status, msg);
+            }
+          }
+
           // Local audio read endpoints for Web browser synchronized view
           if (pathname === '/api/library/tracks' && method === 'GET') {
             sendJson(res, 200, this.db.getAllTracks(false));
@@ -570,6 +671,308 @@ export class VoxWebServer {
             const b = await readJsonBody(req);
             sendJson(res, 200, this.db.updateSettings(b));
             return;
+          }
+
+          // ---- RESONO RADIO (catalogue indépendant sans API externe) ----
+          if (pathname.startsWith('/api/radio/')) {
+            if (!this.radioDb) {
+              return sendError(res, 503, 'Base de données RESONO RADIO indisponible.');
+            }
+            try {
+            const radioUserKey = viewer?.id ?? (url.searchParams.get('guestKey')?.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'guest');
+            const bodyGuestHeader = typeof req.headers['x-radio-client'] === 'string'
+              ? req.headers['x-radio-client'].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+              : '';
+            const userKey = viewer?.id ?? (bodyGuestHeader || radioUserKey);
+
+            // Lecture publique du catalogue
+            if (pathname === '/api/radio/facets' && method === 'GET') {
+              sendJson(res, 200, this.radioDb.getFacets());
+              return;
+            }
+            if (pathname === '/api/radio/highlights' && method === 'GET') {
+              sendJson(res, 200, this.radioDb.getHighlights(userKey));
+              return;
+            }
+            if (pathname === '/api/radio/stations' && method === 'GET') {
+              sendJson(
+                res,
+                200,
+                this.radioDb.listStations(
+                  {
+                    query: url.searchParams.get('q') ?? '',
+                    continent: url.searchParams.get('continent') ?? 'all',
+                    country: url.searchParams.get('country') ?? 'all',
+                    city: url.searchParams.get('city') ?? '',
+                    language: url.searchParams.get('language') ?? 'all',
+                    category: url.searchParams.get('category') ?? 'all',
+                    genre: url.searchParams.get('genre') ?? 'all',
+                    sort: (url.searchParams.get('sort') as 'popular' | 'recent' | 'name_asc' | 'country_asc') || 'popular',
+                    limit: Number(url.searchParams.get('limit') || 48),
+                    offset: Number(url.searchParams.get('offset') || 0),
+                  },
+                  userKey,
+                  false
+                )
+              );
+              return;
+            }
+            if (pathname.startsWith('/api/radio/stations/') && pathname.endsWith('/play') && method === 'POST') {
+              const sid = pathname.slice('/api/radio/stations/'.length, -'/play'.length);
+              const b = await readJsonBody(req);
+              const historyId = this.radioDb.recordPlay(userKey, sid, Number(b.listenedSec ?? 0));
+              sendJson(res, 201, { ok: true, historyId });
+              return;
+            }
+            if (pathname.startsWith('/api/radio/stations/') && method === 'GET') {
+              const sid = pathname.slice('/api/radio/stations/'.length);
+              const st = this.radioDb.getStationById(sid, userKey);
+              if (!st) return sendError(res, 404, 'Station introuvable.');
+              sendJson(res, 200, st);
+              return;
+            }
+
+            // Favoris
+            if (pathname === '/api/radio/favorites' && method === 'GET') {
+              sendJson(res, 200, this.radioDb.listFavorites(userKey));
+              return;
+            }
+            if (pathname.startsWith('/api/radio/favorites/') && pathname.endsWith('/toggle') && method === 'POST') {
+              const sid = pathname.slice('/api/radio/favorites/'.length, -'/toggle'.length);
+              sendJson(res, 200, this.radioDb.toggleFavorite(userKey, viewer?.id ?? null, sid));
+              return;
+            }
+
+            // Historique
+            if (pathname === '/api/radio/history' && method === 'GET') {
+              const isPremium = this.radioDb.getUserPlan(viewer?.id ?? null) === 'premium';
+              const entries = this.radioDb.listHistory(userKey, isPremium ? 200 : 25);
+              const stats = isPremium ? this.radioDb.getHistoryStats(userKey) : null;
+              sendJson(res, 200, { entries, stats, advanced: isPremium });
+              return;
+            }
+            if (pathname === '/api/radio/history' && method === 'DELETE') {
+              this.radioDb.clearHistory(userKey);
+              sendJson(res, 200, { ok: true });
+              return;
+            }
+
+            // Listes personnalisées (Premium + connecté)
+            if (pathname === '/api/radio/playlists' && method === 'GET') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise pour accéder à vos listes.');
+              sendJson(res, 200, this.radioDb.listPlaylists(viewer.id));
+              return;
+            }
+            if (pathname === '/api/radio/playlists' && method === 'POST') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              const b = await readJsonBody(req);
+              sendJson(
+                res,
+                201,
+                this.radioDb.createPlaylist(viewer.id, String(b.name ?? ''), String(b.description ?? ''))
+              );
+              return;
+            }
+            if (pathname.startsWith('/api/radio/playlists/') && pathname.endsWith('/items') && method === 'POST') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              const pid = pathname.slice('/api/radio/playlists/'.length, -'/items'.length);
+              const b = await readJsonBody(req);
+              this.radioDb.addStationToPlaylist(viewer.id, pid, String(b.stationId ?? ''));
+              sendJson(res, 200, { ok: true });
+              return;
+            }
+            if (pathname.startsWith('/api/radio/playlists/') && pathname.includes('/items/') && method === 'DELETE') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              const rest = pathname.slice('/api/radio/playlists/'.length);
+              const [pid, , sid] = rest.split('/');
+              this.radioDb.removeStationFromPlaylist(viewer.id, pid, sid);
+              sendJson(res, 200, { ok: true });
+              return;
+            }
+            if (pathname.startsWith('/api/radio/playlists/') && method === 'GET') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              const pid = pathname.slice('/api/radio/playlists/'.length);
+              sendJson(res, 200, this.radioDb.getPlaylistStations(viewer.id, pid));
+              return;
+            }
+            if (pathname.startsWith('/api/radio/playlists/') && method === 'DELETE') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              const pid = pathname.slice('/api/radio/playlists/'.length);
+              this.radioDb.deletePlaylist(viewer.id, pid);
+              sendJson(res, 200, { ok: true });
+              return;
+            }
+
+            // Plan Free / Premium & Réveil
+            if (pathname === '/api/radio/plan' && method === 'GET') {
+              sendJson(res, 200, this.radioDb.getPlanInfo(userKey, viewer?.id ?? null));
+              return;
+            }
+            if (pathname === '/api/radio/plan/alarm' && method === 'POST') {
+              if (!viewer) return sendError(res, 401, 'Connexion requise pour configurer le réveil radio.');
+              const b = await readJsonBody(req);
+              const saved = this.radioDb.saveAlarmConfig(userKey, viewer.id, {
+                enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined,
+                timeHHMM: typeof b.timeHHMM === 'string' ? b.timeHHMM : undefined,
+                stationId: b.stationId === null || typeof b.stationId === 'string' ? b.stationId : undefined,
+                sleepMinutesDefault:
+                  typeof b.sleepMinutesDefault === 'number' ? b.sleepMinutesDefault : undefined,
+              });
+              sendJson(res, 200, saved);
+              return;
+            }
+
+            // Proposition utilisateur (soumise à validation admin)
+            if (pathname === '/api/radio/submissions' && method === 'POST') {
+              if (!viewer) return sendError(res, 401, 'Connectez-vous pour proposer une nouvelle radio.');
+              const b = await readJsonBody(req);
+              const created = this.radioDb.createSubmission(
+                { id: viewer.id, handle: viewer.handle, displayName: viewer.displayName },
+                b as unknown as RadioStationInput
+              );
+              sendJson(res, 201, created);
+              return;
+            }
+
+            // Routes réservées aux administrateurs
+            if (pathname.startsWith('/api/radio/admin/')) {
+              if (!viewer) return sendError(res, 401, 'Connexion requise.');
+              if (viewer.role !== 'admin') return sendError(res, 403, 'Accès réservé à l’administration RESONO.');
+
+              if (pathname === '/api/radio/admin/stats' && method === 'GET') {
+                sendJson(res, 200, this.radioDb.getAdminStats());
+                return;
+              }
+              if (pathname === '/api/radio/admin/stations' && method === 'GET') {
+                sendJson(
+                  res,
+                  200,
+                  this.radioDb.listStations(
+                    {
+                      query: url.searchParams.get('q') ?? '',
+                      continent: url.searchParams.get('continent') ?? 'all',
+                      country: url.searchParams.get('country') ?? 'all',
+                      category: url.searchParams.get('category') ?? 'all',
+                      status: (url.searchParams.get('status') as RadioStatus | 'all') || 'all',
+                      sort: (url.searchParams.get('sort') as 'popular' | 'recent' | 'name_asc' | 'country_asc') || 'recent',
+                      limit: Number(url.searchParams.get('limit') || 100),
+                      offset: Number(url.searchParams.get('offset') || 0),
+                    },
+                    viewer.id,
+                    true
+                  )
+                );
+                return;
+              }
+              if (pathname === '/api/radio/admin/stations' && method === 'POST') {
+                const b = await readJsonBody(req);
+                sendJson(res, 201, this.radioDb.createStation(b as unknown as RadioStationInput));
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/stations/') && method === 'PATCH') {
+                const sid = pathname.slice('/api/radio/admin/stations/'.length);
+                const b = await readJsonBody(req);
+                sendJson(res, 200, this.radioDb.updateStation(sid, b as unknown as Partial<RadioStationInput>));
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/stations/') && method === 'DELETE') {
+                const sid = pathname.slice('/api/radio/admin/stations/'.length);
+                this.radioDb.deleteStation(sid);
+                sendJson(res, 200, { ok: true });
+                return;
+              }
+              if (pathname === '/api/radio/admin/import' && method === 'POST') {
+                const b = await readJsonBody(req);
+                const format = b.format === 'csv' ? 'csv' : 'json';
+                const content = String(b.content ?? '');
+                const defaultStatus = (b.defaultStatus as RadioStatus) || 'to_verify';
+                if (!content.trim()) return sendError(res, 400, 'Contenu d’importation vide.');
+                sendJson(res, 200, this.radioDb.bulkImport(format, content, defaultStatus));
+                return;
+              }
+              if (pathname === '/api/radio/admin/duplicates' && method === 'GET') {
+                sendJson(res, 200, this.radioDb.detectDuplicates());
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/verify/') && method === 'POST') {
+                const sid = pathname.slice('/api/radio/admin/verify/'.length);
+                const result = await this.radioDb.verifyStationStream(sid);
+                sendJson(res, 200, result);
+                return;
+              }
+              if (pathname === '/api/radio/admin/verify-batch' && method === 'POST') {
+                const b = await readJsonBody(req);
+                const ids = Array.isArray(b.stationIds)
+                  ? b.stationIds.map(String).slice(0, 20)
+                  : [];
+                const results = [];
+                for (const id of ids) {
+                  try {
+                    results.push(await this.radioDb.verifyStationStream(id));
+                  } catch (err) {
+                    results.push({
+                      stationId: id,
+                      ok: false,
+                      status: 'to_verify' as RadioStatus,
+                      httpCode: null,
+                      contentType: null,
+                      message: err instanceof Error ? err.message : 'Erreur',
+                      checkedAt: Date.now(),
+                    });
+                  }
+                }
+                sendJson(res, 200, { results });
+                return;
+              }
+              if (pathname === '/api/radio/admin/submissions' && method === 'GET') {
+                const st = (url.searchParams.get('status') as 'pending' | 'approved' | 'rejected' | 'all') || 'all';
+                sendJson(res, 200, this.radioDb.listSubmissions(st));
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/submissions/') && pathname.endsWith('/approve') && method === 'POST') {
+                const subId = pathname.slice('/api/radio/admin/submissions/'.length, -'/approve'.length);
+                const b = await readJsonBody(req);
+                sendJson(res, 200, this.radioDb.approveSubmission(subId, String(b.note ?? '')));
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/submissions/') && pathname.endsWith('/reject') && method === 'POST') {
+                const subId = pathname.slice('/api/radio/admin/submissions/'.length, -'/reject'.length);
+                const b = await readJsonBody(req);
+                this.radioDb.rejectSubmission(subId, String(b.note ?? ''));
+                sendJson(res, 200, { ok: true });
+                return;
+              }
+              if (pathname === '/api/radio/admin/plans' && method === 'GET') {
+                sendJson(res, 200, {
+                  users: this.vox.adminListAllUsers(viewer.id),
+                  plans: this.radioDb.listUserPlans(),
+                });
+                return;
+              }
+              if (pathname.startsWith('/api/radio/admin/users/') && pathname.endsWith('/plan') && method === 'POST') {
+                const uid = pathname.slice('/api/radio/admin/users/'.length, -'/plan'.length);
+                const b = await readJsonBody(req);
+                const plan: RadioPlanTier = b.plan === 'premium' ? 'premium' : 'free';
+                sendJson(res, 200, this.radioDb.setUserPlan(uid, plan));
+                return;
+              }
+              return sendError(res, 404, 'Route admin radio introuvable.');
+            }
+
+            return sendError(res, 404, 'Route radio introuvable.');
+            } catch (radioErr) {
+              const msg = radioErr instanceof Error ? radioErr.message : 'Erreur radio';
+              const lower = msg.toLowerCase();
+              const status =
+                lower.includes('réservé') || lower.includes('limitée') || lower.includes('offre free')
+                  ? 403
+                  : lower.includes('introuvable')
+                    ? 404
+                    : lower.includes('existe déjà') || lower.includes('doublon')
+                      ? 409
+                      : 400;
+              return sendError(res, status, msg);
+            }
           }
 
           return sendError(res, 404, 'Route API introuvable.');

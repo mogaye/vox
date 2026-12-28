@@ -7,9 +7,13 @@ import type {
   VoxCollection,
   VoxComment,
   VoxConversation,
+  VoxGroup,
+  VoxGroupPost,
   VoxMessage,
   VoxNotification,
   VoxNotificationType,
+  VoxPageEntity,
+  VoxPagePost,
   VoxPersonalStats,
   VoxPost,
   VoxPostKind,
@@ -258,6 +262,67 @@ export class VoxSocialService {
         FOREIGN KEY (story_id) REFERENCES vox_stories(id) ON DELETE CASCADE,
         FOREIGN KEY (viewer_id) REFERENCES vox_users(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS vox_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'Général',
+        privacy TEXT NOT NULL DEFAULT 'public',
+        creator_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (creator_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS vox_group_members (
+        group_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (group_id, user_id),
+        FOREIGN KEY (group_id) REFERENCES vox_groups(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS vox_group_posts (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (group_id) REFERENCES vox_groups(id) ON DELETE CASCADE,
+        FOREIGN KEY (author_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_vox_group_posts_group ON vox_group_posts(group_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS vox_pages (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'Général',
+        description TEXT NOT NULL DEFAULT '',
+        creator_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (creator_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS vox_page_followers (
+        page_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        followed_at INTEGER NOT NULL,
+        PRIMARY KEY (page_id, user_id),
+        FOREIGN KEY (page_id) REFERENCES vox_pages(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS vox_page_posts (
+        id TEXT PRIMARY KEY,
+        page_id TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (page_id) REFERENCES vox_pages(id) ON DELETE CASCADE,
+        FOREIGN KEY (author_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_vox_page_posts_page ON vox_page_posts(page_id, created_at DESC);
     `);
   }
 
@@ -1659,18 +1724,31 @@ export class VoxSocialService {
       )
       .all(now) as Record<string, unknown>[];
 
-    const blockedSet = new Set<string>();
-    if (viewerId) {
-      const bRows = this.db
-        .prepare('SELECT blocked_id FROM vox_user_blocks WHERE blocker_id = ?')
-        .all(viewerId) as { blocked_id: string }[];
-      for (const b of bRows) blockedSet.add(b.blocked_id);
+    // Stories strictement réservées à soi-même et à ses amis (abonnements mutuels ou personnes suivies)
+    if (!viewerId) {
+      return [];
     }
+
+    const friendsSet = new Set<string>([viewerId]);
+    const fRows = this.db
+      .prepare(
+        `SELECT following_id AS uid FROM vox_follows WHERE follower_id = ?
+         UNION
+         SELECT follower_id AS uid FROM vox_follows WHERE following_id = ?`
+      )
+      .all(viewerId, viewerId) as { uid: string }[];
+    for (const f of fRows) friendsSet.add(String(f.uid));
+
+    const blockedSet = new Set<string>();
+    const bRows = this.db
+      .prepare('SELECT blocked_id FROM vox_user_blocks WHERE blocker_id = ?')
+      .all(viewerId) as { blocked_id: string }[];
+    for (const b of bRows) blockedSet.add(b.blocked_id);
 
     const groups = new Map<string, VoxStoryGroup>();
     for (const r of rows) {
       const authorId = String(r.author_id);
-      if (blockedSet.has(authorId)) continue;
+      if (!friendsSet.has(authorId) || blockedSet.has(authorId)) continue;
       const storyId = String(r.id);
 
       const viewsRow = this.db
@@ -1793,5 +1871,308 @@ export class VoxSocialService {
       throw new Error('Action non autorisée.');
     }
     this.db.prepare('DELETE FROM vox_stories WHERE id = ?').run(storyId);
+  }
+
+  // ===================== GROUPES =====================
+
+  listGroups(viewerId: string | null, query = ''): VoxGroup[] {
+    const q = query.trim().toLowerCase();
+    const rows = q
+      ? (this.db
+          .prepare(
+            `SELECT * FROM vox_groups
+             WHERE lower(name) LIKE ? OR lower(description) LIKE ? OR lower(category) LIKE ?
+             ORDER BY created_at DESC LIMIT 200`
+          )
+          .all(`%${q}%`, `%${q}%`, `%${q}%`) as Record<string, unknown>[])
+      : (this.db
+          .prepare('SELECT * FROM vox_groups ORDER BY created_at DESC LIMIT 200')
+          .all() as Record<string, unknown>[]);
+
+    return rows.map((r) => {
+      const id = String(r.id);
+      const membersCount = Number(
+        (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_group_members WHERE group_id = ?').get(id) as { cnt: number }).cnt ?? 0
+      );
+      const postsCount = Number(
+        (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_group_posts WHERE group_id = ?').get(id) as { cnt: number }).cnt ?? 0
+      );
+      const isMember = viewerId
+        ? Boolean(
+            this.db
+              .prepare('SELECT 1 FROM vox_group_members WHERE group_id = ? AND user_id = ?')
+              .get(id, viewerId)
+          )
+        : false;
+      const creatorId = String(r.creator_id);
+      return {
+        id,
+        name: String(r.name),
+        description: String(r.description ?? ''),
+        category: String(r.category ?? 'Général'),
+        privacy: String(r.privacy) === 'private' ? 'private' : 'public',
+        creatorId,
+        creator: this.getUserById(creatorId, viewerId) ?? undefined,
+        membersCount,
+        postsCount,
+        isMember,
+        createdAt: Number(r.created_at),
+      };
+    });
+  }
+
+  createGroup(
+    creatorId: string,
+    input: { name: string; description?: string; category?: string; privacy?: 'public' | 'private' }
+  ): VoxGroup {
+    const name = String(input.name ?? '').trim().slice(0, 100);
+    if (name.length < 2) throw new Error('Le nom du groupe doit contenir au moins 2 caractères.');
+    const description = String(input.description ?? '').trim().slice(0, 600);
+    const category = String(input.category ?? 'Général').trim().slice(0, 60) || 'Général';
+    const privacy = input.privacy === 'private' ? 'private' : 'public';
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO vox_groups (id, name, description, category, privacy, creator_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, name, description, category, privacy, creatorId, now);
+    this.db
+      .prepare('INSERT INTO vox_group_members (group_id, user_id, joined_at) VALUES (?, ?, ?)')
+      .run(id, creatorId, now);
+    return {
+      id,
+      name,
+      description,
+      category,
+      privacy,
+      creatorId,
+      creator: this.getUserById(creatorId, creatorId) ?? undefined,
+      membersCount: 1,
+      postsCount: 0,
+      isMember: true,
+      createdAt: now,
+    };
+  }
+
+  toggleGroupMembership(groupId: string, userId: string): { isMember: boolean; membersCount: number } {
+    const exists = this.db.prepare('SELECT id FROM vox_groups WHERE id = ?').get(groupId);
+    if (!exists) throw new Error('Groupe introuvable.');
+    const member = this.db
+      .prepare('SELECT 1 FROM vox_group_members WHERE group_id = ? AND user_id = ?')
+      .get(groupId, userId);
+    let isMember = false;
+    if (member) {
+      this.db
+        .prepare('DELETE FROM vox_group_members WHERE group_id = ? AND user_id = ?')
+        .run(groupId, userId);
+      isMember = false;
+    } else {
+      this.db
+        .prepare('INSERT INTO vox_group_members (group_id, user_id, joined_at) VALUES (?, ?, ?)')
+        .run(groupId, userId, Date.now());
+      isMember = true;
+    }
+    const membersCount = Number(
+      (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_group_members WHERE group_id = ?').get(groupId) as { cnt: number }).cnt ?? 0
+    );
+    return { isMember, membersCount };
+  }
+
+  listGroupPosts(groupId: string, viewerId: string | null): VoxGroupPost[] {
+    const grp = this.db.prepare('SELECT privacy FROM vox_groups WHERE id = ?').get(groupId) as { privacy: string } | undefined;
+    if (!grp) throw new Error('Groupe introuvable.');
+    if (grp.privacy === 'private') {
+      const isMember = viewerId
+        ? Boolean(this.db.prepare('SELECT 1 FROM vox_group_members WHERE group_id = ? AND user_id = ?').get(groupId, viewerId))
+        : false;
+      if (!isMember) return [];
+    }
+    const rows = this.db
+      .prepare('SELECT * FROM vox_group_posts WHERE group_id = ? ORDER BY created_at DESC LIMIT 200')
+      .all(groupId) as Record<string, unknown>[];
+    return rows.map((r) => {
+      const authorId = String(r.author_id);
+      return {
+        id: String(r.id),
+        groupId: String(r.group_id),
+        authorId,
+        author: this.getUserById(authorId, viewerId) ?? undefined,
+        body: String(r.body),
+        createdAt: Number(r.created_at),
+      };
+    });
+  }
+
+  createGroupPost(groupId: string, authorId: string, bodyRaw: string): VoxGroupPost {
+    const body = String(bodyRaw ?? '').trim().slice(0, 2000);
+    if (!body) throw new Error('Le message ne peut pas être vide.');
+    const exists = this.db.prepare('SELECT id FROM vox_groups WHERE id = ?').get(groupId);
+    if (!exists) throw new Error('Groupe introuvable.');
+    const isMember = this.db
+      .prepare('SELECT 1 FROM vox_group_members WHERE group_id = ? AND user_id = ?')
+      .get(groupId, authorId);
+    if (!isMember) throw new Error('Rejoignez ce groupe avant de publier.');
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db
+      .prepare('INSERT INTO vox_group_posts (id, group_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, groupId, authorId, body, now);
+    return {
+      id,
+      groupId,
+      authorId,
+      author: this.getUserById(authorId, authorId) ?? undefined,
+      body,
+      createdAt: now,
+    };
+  }
+
+  // ===================== PAGES =====================
+
+  listPages(viewerId: string | null, query = '', onlyFollowed = false): VoxPageEntity[] {
+    const q = query.trim().toLowerCase();
+    const rows = q
+      ? (this.db
+          .prepare(
+            `SELECT * FROM vox_pages
+             WHERE lower(name) LIKE ? OR lower(description) LIKE ? OR lower(category) LIKE ?
+             ORDER BY created_at DESC LIMIT 200`
+          )
+          .all(`%${q}%`, `%${q}%`, `%${q}%`) as Record<string, unknown>[])
+      : (this.db
+          .prepare('SELECT * FROM vox_pages ORDER BY created_at DESC LIMIT 200')
+          .all() as Record<string, unknown>[]);
+
+    const mapped = rows.map((r) => {
+      const id = String(r.id);
+      const followersCount = Number(
+        (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_page_followers WHERE page_id = ?').get(id) as { cnt: number }).cnt ?? 0
+      );
+      const postsCount = Number(
+        (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_page_posts WHERE page_id = ?').get(id) as { cnt: number }).cnt ?? 0
+      );
+      const isFollowing = viewerId
+        ? Boolean(
+            this.db
+              .prepare('SELECT 1 FROM vox_page_followers WHERE page_id = ? AND user_id = ?')
+              .get(id, viewerId)
+          )
+        : false;
+      const creatorId = String(r.creator_id);
+      return {
+        id,
+        name: String(r.name),
+        category: String(r.category ?? 'Général'),
+        description: String(r.description ?? ''),
+        creatorId,
+        creator: this.getUserById(creatorId, viewerId) ?? undefined,
+        followersCount,
+        postsCount,
+        isFollowing,
+        createdAt: Number(r.created_at),
+      };
+    });
+    return onlyFollowed ? mapped.filter((p) => p.isFollowing) : mapped;
+  }
+
+  createPage(
+    creatorId: string,
+    input: { name: string; category?: string; description?: string }
+  ): VoxPageEntity {
+    const name = String(input.name ?? '').trim().slice(0, 100);
+    if (name.length < 2) throw new Error('Le nom de la page doit contenir au moins 2 caractères.');
+    const category = String(input.category ?? 'Général').trim().slice(0, 60) || 'Général';
+    const description = String(input.description ?? '').trim().slice(0, 600);
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO vox_pages (id, name, category, description, creator_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, name, category, description, creatorId, now);
+    this.db
+      .prepare('INSERT INTO vox_page_followers (page_id, user_id, followed_at) VALUES (?, ?, ?)')
+      .run(id, creatorId, now);
+    return {
+      id,
+      name,
+      category,
+      description,
+      creatorId,
+      creator: this.getUserById(creatorId, creatorId) ?? undefined,
+      followersCount: 1,
+      postsCount: 0,
+      isFollowing: true,
+      createdAt: now,
+    };
+  }
+
+  togglePageFollow(pageId: string, userId: string): { isFollowing: boolean; followersCount: number } {
+    const exists = this.db.prepare('SELECT id FROM vox_pages WHERE id = ?').get(pageId);
+    if (!exists) throw new Error('Page introuvable.');
+    const existing = this.db
+      .prepare('SELECT 1 FROM vox_page_followers WHERE page_id = ? AND user_id = ?')
+      .get(pageId, userId);
+    let isFollowing = false;
+    if (existing) {
+      this.db
+        .prepare('DELETE FROM vox_page_followers WHERE page_id = ? AND user_id = ?')
+        .run(pageId, userId);
+      isFollowing = false;
+    } else {
+      this.db
+        .prepare('INSERT INTO vox_page_followers (page_id, user_id, followed_at) VALUES (?, ?, ?)')
+        .run(pageId, userId, Date.now());
+      isFollowing = true;
+    }
+    const followersCount = Number(
+      (this.db.prepare('SELECT COUNT(*) AS cnt FROM vox_page_followers WHERE page_id = ?').get(pageId) as { cnt: number }).cnt ?? 0
+    );
+    return { isFollowing, followersCount };
+  }
+
+  listPagePosts(pageId: string, viewerId: string | null): VoxPagePost[] {
+    const rows = this.db
+      .prepare('SELECT * FROM vox_page_posts WHERE page_id = ? ORDER BY created_at DESC LIMIT 200')
+      .all(pageId) as Record<string, unknown>[];
+    return rows.map((r) => {
+      const authorId = String(r.author_id);
+      return {
+        id: String(r.id),
+        pageId: String(r.page_id),
+        authorId,
+        author: this.getUserById(authorId, viewerId) ?? undefined,
+        body: String(r.body),
+        createdAt: Number(r.created_at),
+      };
+    });
+  }
+
+  createPagePost(pageId: string, authorId: string, bodyRaw: string): VoxPagePost {
+    const body = String(bodyRaw ?? '').trim().slice(0, 2000);
+    if (!body) throw new Error('Le message ne peut pas être vide.');
+    const page = this.db.prepare('SELECT creator_id FROM vox_pages WHERE id = ?').get(pageId) as
+      | { creator_id: string }
+      | undefined;
+    if (!page) throw new Error('Page introuvable.');
+    if (page.creator_id !== authorId) {
+      throw new Error('Seul le créateur de cette page peut y publier.');
+    }
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    this.db
+      .prepare('INSERT INTO vox_page_posts (id, page_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, pageId, authorId, body, now);
+    return {
+      id,
+      pageId,
+      authorId,
+      author: this.getUserById(authorId, authorId) ?? undefined,
+      body,
+      createdAt: now,
+    };
   }
 }

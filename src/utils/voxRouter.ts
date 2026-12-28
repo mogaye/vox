@@ -63,8 +63,30 @@ export function routeToPath(route: VoxRouteState): string {
       return '/aide';
     case 'vox_not_found':
       return '/introuvable';
+    case 'vox_friends':
+      return '/amis';
+    case 'vox_groups':
+      return '/groupes';
+    case 'vox_pages':
+      return '/pages';
     case 'settings':
       return '/reglages';
+    case 'radio_home':
+      return '/radio';
+    case 'radio_explore':
+      return '/radio/explorer';
+    case 'radio_favorites':
+      return '/radio/favoris';
+    case 'radio_history':
+      return '/radio/historique';
+    case 'radio_playlists':
+      return '/radio/listes';
+    case 'radio_submit':
+      return '/radio/proposer';
+    case 'radio_premium':
+      return '/radio/premium';
+    case 'radio_admin':
+      return '/radio/admin';
     default:
       return LOCAL_PAGE_TO_PATH[route.page] ?? '/accueil';
   }
@@ -100,8 +122,19 @@ export function parseRouteFromLocation(loc: Location = window.location): VoxRout
   if (p === '/notifications') return { page: 'vox_notifications' };
   if (p === '/admin' || p === '/moderation') return { page: 'vox_admin' };
   if (p === '/reglages') return { page: 'settings' };
+  if (p === '/radio') return { page: 'radio_home' };
+  if (p === '/radio/explorer') return { page: 'radio_explore' };
+  if (p === '/radio/favoris') return { page: 'radio_favorites' };
+  if (p === '/radio/historique') return { page: 'radio_history' };
+  if (p === '/radio/listes') return { page: 'radio_playlists' };
+  if (p === '/radio/proposer') return { page: 'radio_submit' };
+  if (p === '/radio/premium') return { page: 'radio_premium' };
+  if (p === '/radio/admin') return { page: 'radio_admin' };
   if (p === '/legal') return { page: 'vox_legal' };
   if (p === '/aide') return { page: 'vox_help' };
+  if (p === '/amis') return { page: 'vox_friends' };
+  if (p === '/groupes') return { page: 'vox_groups' };
+  if (p === '/pages') return { page: 'vox_pages' };
   if (p === '/profil') return { page: 'vox_profile' };
 
   if (p.startsWith('/tag/')) {

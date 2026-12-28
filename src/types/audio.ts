@@ -349,6 +349,9 @@ export type AppPage =
   | 'vox_help'
   | 'vox_legal'
   | 'vox_not_found'
+  | 'vox_friends'
+  | 'vox_groups'
+  | 'vox_pages'
   | 'home'
   | 'all'
   | 'playlists'
@@ -359,7 +362,15 @@ export type AppPage =
   | 'transcriptions'
   | 'folders'
   | 'settings'
-  | 'storage';
+  | 'storage'
+  | 'radio_home'
+  | 'radio_explore'
+  | 'radio_favorites'
+  | 'radio_history'
+  | 'radio_playlists'
+  | 'radio_submit'
+  | 'radio_premium'
+  | 'radio_admin';
 
 export type TrackViewMode = 'list' | 'grid' | 'compact';
 

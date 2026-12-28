@@ -10,6 +10,7 @@ import {
   Compass,
   ExternalLink,
   Feather,
+  Flag,
   FolderOpen,
   Globe2,
   HardDrive,
@@ -21,9 +22,12 @@ import {
   MessageCircle,
   Mic,
   Music2,
+  Radio,
   Settings,
   Shield,
   User,
+  Users,
+  UsersRound,
 } from 'lucide-react';
 import type { AppPage, Playlist, ScanProgress } from '../types/audio';
 import type { VoxUser } from '../types/vox';
@@ -101,6 +105,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: unreadMessages > 0 ? unreadMessages : undefined,
     },
     { id: 'vox_discover', label: 'Découvrir', icon: <Compass size={17} /> },
+    { id: 'vox_friends', label: 'Amis', icon: <Users size={17} /> },
+    { id: 'vox_groups', label: 'Groupes', icon: <UsersRound size={17} /> },
+    { id: 'vox_pages', label: 'Pages', icon: <Flag size={17} /> },
     {
       id: 'vox_notifications',
       label: 'Notifications',
@@ -263,6 +270,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Settings size={17} />
           {!collapsed && <span className="nav-hide-tablet">Paramètres</span>}
+        </button>
+
+        {/* Accès rapide RESONO Radio (catalogue mondial indépendant) */}
+        <button
+          type="button"
+          data-testid="nav-radio_home"
+          className={`nav-item ${activePage.startsWith('radio_') ? 'active' : ''}`}
+          onClick={() => onNavigate('radio_home')}
+          title="RESONO Radio — Catalogue mondial"
+          style={{ marginTop: 4 }}
+        >
+          <Radio size={17} color={activePage.startsWith('radio_') ? undefined : '#ff4d6d'} />
+          {!collapsed && <span className="nav-hide-tablet">RESONO Radio</span>}
         </button>
 
         {/* Bouton secondaire Mon Audio Local */}

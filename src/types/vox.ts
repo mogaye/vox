@@ -231,3 +231,49 @@ export const VOX_CATEGORIES = [
   'Art & Design',
   'Actualités',
 ] as const;
+
+export interface VoxGroup {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  privacy: 'public' | 'private';
+  creatorId: string;
+  creator?: VoxUser;
+  membersCount: number;
+  postsCount: number;
+  isMember: boolean;
+  createdAt: number;
+}
+
+export interface VoxGroupPost {
+  id: string;
+  groupId: string;
+  authorId: string;
+  author?: VoxUser;
+  body: string;
+  createdAt: number;
+}
+
+export interface VoxPageEntity {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  creatorId: string;
+  creator?: VoxUser;
+  followersCount: number;
+  postsCount: number;
+  isFollowing: boolean;
+  createdAt: number;
+}
+
+export interface VoxPagePost {
+  id: string;
+  pageId: string;
+  authorId: string;
+  author?: VoxUser;
+  body: string;
+  createdAt: number;
+}
+

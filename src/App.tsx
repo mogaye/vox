@@ -48,6 +48,17 @@ import { CATEGORY_LABELS, DEFAULT_FILTERS, FLUID_PRESETS } from './types/audio';
 import { getStoredToken, getVoxClient, setStoredToken } from './api/client';
 import { useAudioPlayer } from './store/useAudioPlayer';
 import { useSocialAudioPlayer } from './store/useSocialAudioPlayer';
+import { useRadioPlayer } from './store/useRadioPlayer';
+import { radioClient } from './api/radioClient';
+import type { RadioStation } from './types/radio';
+import { RadioFab } from './components/RadioFab';
+import { RadioMiniPlayer } from './components/RadioMiniPlayer';
+import { RadioHomePage } from './pages/radio/RadioHomePage';
+import { RadioExplorePage } from './pages/radio/RadioExplorePage';
+import { RadioFavoritesPage, RadioHistoryPage, RadioPlaylistsPage } from './pages/radio/RadioLibraryPages';
+import { RadioSubmitPage } from './pages/radio/RadioSubmitPage';
+import { RadioPremiumPage } from './pages/radio/RadioPremiumPage';
+import { RadioAdminPage } from './pages/radio/RadioAdminPage';
 import { FluidBackground } from './components/FluidBackground';
 import { Sidebar } from './components/Sidebar';
 import { RightPanel } from './components/RightPanel';
@@ -71,8 +82,10 @@ import { VoxProfilePage } from './pages/VoxProfilePage';
 import { VoxAdminPage } from './pages/VoxAdminPage';
 import { VoxPostDetailPage } from './pages/VoxPostDetailPage';
 import { VoxHelpPage, VoxLegalPage, VoxNotFoundPage, VoxStatsPage, VoxTagPage } from './pages/VoxExtraPages';
+import { VoxFriendsPage, VoxGroupsPage, VoxPagesDirectoryPage } from './pages/VoxCommunityPages';
 import { VoxRightRail } from './components/VoxRightRail';
 import { MobileHeader } from './components/MobileHeader';
+import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileAudioFab } from './components/MobileAudioFab';
 import { useIsMobile } from './hooks/useIsMobile';
@@ -111,6 +124,17 @@ const LOCAL_AUDIO_PAGES: AppPage[] = [
   'transcriptions',
   'folders',
   'storage',
+];
+
+const RADIO_PAGES: AppPage[] = [
+  'radio_home',
+  'radio_explore',
+  'radio_favorites',
+  'radio_history',
+  'radio_playlists',
+  'radio_submit',
+  'radio_premium',
+  'radio_admin',
 ];
 
 const MINI_MODE_KEY = 'vox_floating_player_mode';
@@ -176,6 +200,10 @@ export const App: React.FC = () => {
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [uiTheme, setUiTheme] = useState<'dark' | 'light'>(() => loadSavedTheme());
   const [mobileNavHidden, setMobileNavHidden] = useState(false);
+  const [mobileNavExpanded, setMobileNavExpanded] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [friendsInitialTab, setFriendsInitialTab] = useState<'suggestions' | 'following' | 'followers'>('suggestions');
+  const [pagesInitialOnlyFollowed, setPagesInitialOnlyFollowed] = useState(false);
   const lastScrollTopRef = useRef(0);
   const pageScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -469,6 +497,59 @@ export const App: React.FC = () => {
       }
     },
   });
+
+  // RESONO RADIO — état global persistant
+  const [radioTotalStations, setRadioTotalStations] = useState(0);
+  const [radioFavoritesCount, setRadioFavoritesCount] = useState(0);
+  const [radioRefreshTick, setRadioRefreshTick] = useState(0);
+  const [radioExplorePreset, setRadioExplorePreset] = useState<{
+    query?: string;
+    continent?: string;
+    country?: string;
+    category?: string;
+  }>({});
+
+  const radioPlayer = useRadioPlayer({
+    onPlayStarted: () => {
+      resumeLocalAfterSocialRef.current = false;
+      player.pauseLocalAudio();
+      socialPlayer.pauseSocialAudio();
+    },
+    onToast: showToast,
+  });
+
+  const refreshRadioSummary = useCallback(async () => {
+    try {
+      const [facets, favs] = await Promise.all([
+        radioClient.getFacets(),
+        radioClient.listFavorites().catch(() => [] as RadioStation[]),
+      ]);
+      setRadioTotalStations(facets.totalActive);
+      setRadioFavoritesCount(favs.length);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshRadioSummary();
+    radioPlayer.refreshPlanAndAlarm();
+  }, [currentUser?.id, radioRefreshTick, refreshRadioSummary]);
+
+  const handleToggleRadioFavorite = useCallback(
+    async (station: RadioStation) => {
+      try {
+        const res = await radioClient.toggleFavorite(station.id);
+        setRadioFavoritesCount(res.count);
+        radioPlayer.updateStationFavoriteFlag(station.id, res.favorite);
+        setRadioRefreshTick((t) => t + 1);
+        showToast(res.favorite ? `« ${station.name} » ajoutée aux favoris.` : `« ${station.name} » retirée des favoris.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Action impossible.');
+      }
+    },
+    [radioPlayer, showToast]
+  );
 
   useEffect(() => {
     let unsubScan: (() => void) | undefined;
@@ -805,6 +886,7 @@ export const App: React.FC = () => {
   const handlePlayFromList = (track: AudioTrack, startAtSec?: number, customQueue?: AudioTrack[]) => {
     resumeLocalAfterSocialRef.current = false;
     socialPlayer.pauseSocialAudio();
+    radioPlayer.pauseRadio();
     setInspectedTrack(track);
     player.playTrack(track, customQueue ?? filteredTracks, startAtSec);
     if (miniPlayerMode === 'hidden') changeMiniPlayerMode('compact');
@@ -814,6 +896,7 @@ export const App: React.FC = () => {
     const isSwitchingToPlay =
       socialPlayer.activePost?.id !== post.id || !socialPlayer.isPlaying;
     socialPlayer.togglePostAudio(post, () => {
+      radioPlayer.pauseRadio();
       if (isSwitchingToPlay && player.isPlaying) {
         resumeLocalAfterSocialRef.current = true;
       }
@@ -881,6 +964,7 @@ export const App: React.FC = () => {
   };
 
   const isLocalSection = LOCAL_AUDIO_PAGES.includes(activePage);
+  const isRadioSection = RADIO_PAGES.includes(activePage);
   const favoritesCount = allTracks.filter((t) => t.isFavorite).length;
   const unclassifiedCount = allTracks.filter((t) => t.category === 'unclassified').length;
   const transcriptionsCount = allTracks.filter((t) => t.transcriptStatus === 'done').length;
@@ -917,7 +1001,7 @@ export const App: React.FC = () => {
     socialVolume: socialPlayer.volume,
   });
 
-  const anyAudioPlaying = player.isPlaying || socialPlayer.isPlaying;
+  const anyAudioPlaying = player.isPlaying || socialPlayer.isPlaying || radioPlayer.isPlaying;
 
   return (
     <>
@@ -973,6 +1057,7 @@ export const App: React.FC = () => {
                   currentUser={currentUser}
                   uiTheme={uiTheme}
                   unreadNotifications={unreadNotifications}
+                  unreadMessages={unreadMessages}
                   searchValue={isLocalSection ? filters.searchQuery : voxSearchInput}
                   onSearchChange={(val) => {
                     if (isLocalSection) {
@@ -990,6 +1075,7 @@ export const App: React.FC = () => {
                   onNavigate={navigateTo}
                   onToggleTheme={() => setUiTheme((t) => (t === 'light' ? 'dark' : 'light'))}
                   onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                  onOpenMenu={() => setMobileMenuOpen(true)}
                 />
               ) : (
               <header className="global-topbar">
@@ -1296,8 +1382,16 @@ export const App: React.FC = () => {
                   onScroll={(e) => {
                     const top = e.currentTarget.scrollTop;
                     const delta = top - lastScrollTopRef.current;
-                    if (top > 70 && delta > 8) setMobileNavHidden(true);
-                    else if (delta < -6 || top <= 30) setMobileNavHidden(false);
+                    if (delta < -8) {
+                      // Quand on monte, replier / masquer la barre du bas
+                      setMobileNavExpanded(false);
+                      setMobileNavHidden(true);
+                    } else if (delta > 8 || top > 40) {
+                      // Quand on descend, rendre la petite poignée dépliable disponible
+                      setMobileNavHidden(false);
+                    } else if (top <= 16) {
+                      setMobileNavHidden(false);
+                    }
                     lastScrollTopRef.current = top;
                   }}
                 >
@@ -1523,6 +1617,38 @@ export const App: React.FC = () => {
                     <VoxHelpPage onBack={() => (navIndex > 0 ? goBack() : navigateTo('vox_feed'))} />
                   )}
 
+                  {activePage === 'vox_friends' && (
+                    <VoxFriendsPage
+                      currentUser={currentUser}
+                      token={token}
+                      initialTab={friendsInitialTab}
+                      onOpenAuthor={handleOpenAuthor}
+                      onStartDmWith={handleStartDmWith}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onRefreshSocial={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_groups' && (
+                    <VoxGroupsPage
+                      currentUser={currentUser}
+                      onOpenAuthor={handleOpenAuthor}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_pages' && (
+                    <VoxPagesDirectoryPage
+                      currentUser={currentUser}
+                      initialOnlyFollowed={pagesInitialOnlyFollowed}
+                      onOpenAuthor={handleOpenAuthor}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onToast={showToast}
+                    />
+                  )}
+
                   {activePage === 'vox_not_found' && (
                     <VoxNotFoundPage onGoHome={() => navigateTo('vox_feed')} />
                   )}
@@ -1740,12 +1866,116 @@ export const App: React.FC = () => {
                       }}
                     />
                   )}
+
+                  {/* PAGES RESONO RADIO (CATALOGUE MONDIAL SANS API) */}
+                  {activePage === 'radio_home' && (
+                    <RadioHomePage
+                      currentUser={currentUser}
+                      activeStationId={radioPlayer.activeStation?.id ?? null}
+                      isRadioPlaying={radioPlayer.isPlaying}
+                      isBuffering={radioPlayer.isBuffering}
+                      refreshTick={radioRefreshTick}
+                      onPlayStation={(st) => radioPlayer.playStation(st)}
+                      onToggleFavorite={handleToggleRadioFavorite}
+                      onNavigate={navigateTo}
+                      onOpenExplore={(preset) => {
+                        setRadioExplorePreset(preset);
+                        navigateTo('radio_explore');
+                      }}
+                    />
+                  )}
+
+                  {activePage === 'radio_explore' && (
+                    <RadioExplorePage
+                      initialFilters={radioExplorePreset}
+                      activeStationId={radioPlayer.activeStation?.id ?? null}
+                      isRadioPlaying={radioPlayer.isPlaying}
+                      isBuffering={radioPlayer.isBuffering}
+                      refreshTick={radioRefreshTick}
+                      isSignedIn={Boolean(currentUser)}
+                      onPlayStation={(st) => radioPlayer.playStation(st)}
+                      onToggleFavorite={handleToggleRadioFavorite}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_favorites' && (
+                    <RadioFavoritesPage
+                      activeStationId={radioPlayer.activeStation?.id ?? null}
+                      isRadioPlaying={radioPlayer.isPlaying}
+                      isBuffering={radioPlayer.isBuffering}
+                      refreshTick={radioRefreshTick}
+                      onPlayStation={(st) => radioPlayer.playStation(st)}
+                      onToggleFavorite={handleToggleRadioFavorite}
+                      onNavigate={navigateTo}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_history' && (
+                    <RadioHistoryPage
+                      activeStationId={radioPlayer.activeStation?.id ?? null}
+                      isRadioPlaying={radioPlayer.isPlaying}
+                      isBuffering={radioPlayer.isBuffering}
+                      refreshTick={radioRefreshTick}
+                      onPlayStation={(st) => radioPlayer.playStation(st)}
+                      onToggleFavorite={handleToggleRadioFavorite}
+                      onNavigate={navigateTo}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_playlists' && (
+                    <RadioPlaylistsPage
+                      activeStationId={radioPlayer.activeStation?.id ?? null}
+                      isRadioPlaying={radioPlayer.isPlaying}
+                      isBuffering={radioPlayer.isBuffering}
+                      refreshTick={radioRefreshTick}
+                      isSignedIn={Boolean(currentUser)}
+                      onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onPlayStation={(st) => radioPlayer.playStation(st)}
+                      onToggleFavorite={handleToggleRadioFavorite}
+                      onNavigate={navigateTo}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_submit' && (
+                    <RadioSubmitPage
+                      currentUser={currentUser}
+                      onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_premium' && (
+                    <RadioPremiumPage
+                      currentUser={currentUser}
+                      sleepRemainingSec={radioPlayer.sleepRemainingSec}
+                      onStartSleepTimer={radioPlayer.startSleepTimer}
+                      onRefreshPlan={() => radioPlayer.refreshPlanAndAlarm()}
+                      onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onOpenAdmin={() => navigateTo('radio_admin')}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'radio_admin' && (
+                    <RadioAdminPage
+                      currentUser={currentUser}
+                      onCatalogChanged={() => {
+                        setRadioRefreshTick((t) => t + 1);
+                        refreshRadioSummary();
+                      }}
+                      onToast={showToast}
+                    />
+                  )}
                 </div>
               )}
             </main>
 
             {/* ZONE 3 : PANNEAU DROIT AGORA (Tendances, Suggestions, Liens VOX & Légal) ou DÉTAILS AUDIO LOCAL */}
-            {!isLocalSection && activePage !== 'vox_messages' && activePage !== 'vox_admin' ? (
+            {!isLocalSection && !isRadioSection && activePage !== 'vox_messages' && activePage !== 'vox_admin' ? (
               <VoxRightRail
                 posts={posts}
                 suggestedUsers={suggestedUsers}
@@ -1796,48 +2026,122 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          {/* BARRE NAVIGATION MOBILE DÉDIÉE (< 768px : 5 actions avec bouton + central flottant) */}
-          {isMobile && (
-            <>
-              <MobileAudioFab
-                activePage={activePage}
-                isLocalSection={isLocalSection}
-                totalTracks={allTracks.length}
-                favoritesCount={favoritesCount}
-                unclassifiedCount={unclassifiedCount}
-                transcriptionsCount={transcriptionsCount}
-                scanProgress={scanProgress}
-                hasPendingScan={hasPendingScan}
-                hasActiveMedia={Boolean(activeMiniMedia)}
-                isMediaPlaying={Boolean(activeMiniMedia?.isPlaying)}
-                onToggleMediaPlay={() => {
-                  if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
-                    socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
-                  } else {
-                    socialPlayer.pauseSocialAudio();
-                    player.togglePlayPause();
-                  }
-                }}
-                onNavigate={navigateTo}
-                onTriggerScan={() => client.startScan().then(refreshLibrary)}
-                onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
-                onPickFolder={() => browserFolderInputRef.current?.click()}
-                onPickFiles={() => browserFilesInputRef.current?.click()}
-              />
-              <MobileBottomNav
-                activePage={activePage}
-                hidden={mobileNavHidden}
-                currentUser={currentUser}
-                unreadMessages={unreadMessages}
-                onNavigate={navigateTo}
-                onOpenComposer={() => handleOpenComposer('text')}
-                onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
-              />
-            </>
+          {/* ICÔNES FLOTTANTES DÉPLAÇABLES MUSIQUE & RADIO (MOBILE, TABLETTE & PC) */}
+          <RadioFab
+            activePage={activePage}
+            isRadioSection={isRadioSection}
+            totalStations={radioTotalStations}
+            favoritesCount={radioFavoritesCount}
+            currentUser={currentUser}
+            hasActiveStation={Boolean(radioPlayer.activeStation)}
+            isRadioPlaying={radioPlayer.isPlaying}
+            activeStationName={radioPlayer.activeStation?.name}
+            onToggleRadioPlay={() => radioPlayer.togglePlayPause()}
+            onNavigate={navigateTo}
+          />
+          <MobileAudioFab
+            activePage={activePage}
+            isLocalSection={isLocalSection}
+            totalTracks={allTracks.length}
+            favoritesCount={favoritesCount}
+            unclassifiedCount={unclassifiedCount}
+            transcriptionsCount={transcriptionsCount}
+            scanProgress={scanProgress}
+            hasPendingScan={hasPendingScan}
+            hasActiveMedia={Boolean(activeMiniMedia)}
+            isMediaPlaying={Boolean(activeMiniMedia?.isPlaying)}
+            onToggleMediaPlay={() => {
+              radioPlayer.pauseRadio();
+              if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
+                socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
+              } else {
+                socialPlayer.pauseSocialAudio();
+                player.togglePlayPause();
+              }
+            }}
+            onNavigate={navigateTo}
+            onTriggerScan={() => client.startScan().then(refreshLibrary)}
+            onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
+            onPickFolder={() => browserFolderInputRef.current?.click()}
+            onPickFiles={() => browserFilesInputRef.current?.click()}
+          />
+
+          {/* LECTEUR RADIO LIVE PERSISTANT */}
+          {radioPlayer.activeStation && (
+            <RadioMiniPlayer
+              station={radioPlayer.activeStation}
+              isPlaying={radioPlayer.isPlaying}
+              isBuffering={radioPlayer.isBuffering}
+              error={radioPlayer.error}
+              volume={radioPlayer.volume}
+              muted={radioPlayer.muted}
+              sleepRemainingSec={radioPlayer.sleepRemainingSec}
+              isMobile={isMobile}
+              onTogglePlay={() => radioPlayer.togglePlayPause()}
+              onRetry={() => radioPlayer.retry()}
+              onStop={() => radioPlayer.stopRadio()}
+              onVolume={radioPlayer.setVolume}
+              onToggleMute={radioPlayer.toggleMute}
+              onToggleFavorite={handleToggleRadioFavorite}
+              onOpenRadioHome={() => navigateTo('radio_home')}
+            />
           )}
 
-          {/* MINI-LECTEUR FLOTTANT : masqué sur le fil social mobile (remplacé par Play/Pause sur l'icône flottante) */}
-          {(!isMobile || isLocalSection) && (
+          {/* MENU DÉROULANT MOBILE (3 traits) */}
+          {isMobile && (
+            <MobileMenuDrawer
+              open={mobileMenuOpen}
+              activePage={activePage}
+              currentUser={currentUser}
+              uiTheme={uiTheme}
+              unreadNotifications={unreadNotifications}
+              unreadMessages={unreadMessages}
+              onClose={() => setMobileMenuOpen(false)}
+              onNavigate={(p) => {
+                setMobileNavExpanded(false);
+                setMobileNavHidden(false);
+                navigateTo(p);
+              }}
+              onOpenFriendsTab={(t) => {
+                setFriendsInitialTab(t);
+                setMobileNavExpanded(false);
+                setMobileNavHidden(false);
+                navigateTo('vox_friends');
+              }}
+              onOpenPagesTab={(onlyFollowed) => {
+                setPagesInitialOnlyFollowed(onlyFollowed);
+                setMobileNavExpanded(false);
+                setMobileNavHidden(false);
+                navigateTo('vox_pages');
+              }}
+              onSearchSubmit={(val) => openRoute({ page: 'vox_search', searchQuery: val })}
+              onToggleTheme={() => setUiTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              onOpenAuth={(mode) => setAuthModalMode(mode)}
+              onLogout={handleLogout}
+            />
+          )}
+
+          {/* BARRE NAVIGATION MOBILE DÉPLIABLE (repliée en petite icône en bas par défaut) */}
+          {isMobile && (
+            <MobileBottomNav
+              activePage={activePage}
+              hidden={mobileNavHidden}
+              expanded={mobileNavExpanded}
+              unreadMessages={unreadMessages}
+              onToggleExpand={() => setMobileNavExpanded((v) => !v)}
+              onNavigate={(p) => {
+                setMobileNavExpanded(false);
+                navigateTo(p);
+              }}
+              onOpenComposer={() => {
+                setMobileNavExpanded(false);
+                handleOpenComposer('text');
+              }}
+            />
+          )}
+
+          {/* MINI-LECTEUR FLOTTANT : masqué sur le fil social mobile ou quand la radio live est affichée */}
+          {(!isMobile || isLocalSection) && !radioPlayer.activeStation && (
             <FloatingMiniPlayer
               media={activeMiniMedia}
               mode={miniPlayerMode}

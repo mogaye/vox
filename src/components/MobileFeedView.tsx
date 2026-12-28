@@ -5,7 +5,6 @@ import {
   Mic,
   Plus,
   Sparkles,
-  UserPlus,
 } from 'lucide-react';
 import type {
   VoxCollection,
@@ -68,7 +67,6 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
   socialAudioDuration,
   collections,
   conversations,
-  onChangeTab,
   onToggleDrafts,
   onOpenComposer,
   onOpenStoryCreator,
@@ -87,26 +85,26 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
 
   return (
     <div className="vox-m-feed vox-page-enter">
-      {/* Rangée Stories : Créer + stories actives des amis */}
-      <section className="vox-m-stories-strip" aria-label="Stories et créations">
+      {/* Ligne 2 : Bouton Créer (rond avec +) suivi des stories des amis uniquement en rang horizontal */}
+      <section className="vox-m-stories-strip" aria-label="Créer et stories de vos amis">
         <button
           type="button"
           className="vox-m-story-item"
           onClick={() => (currentUser ? onOpenStoryCreator() : onOpenAuth('register'))}
-          aria-label="Ajouter une story"
+          aria-label="Créer une story"
         >
           <span className="vox-m-story-ring vox-m-story-self">
             <span className="vox-m-story-inner">
               {currentUser ? (
-                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={42} />
+                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={50} />
               ) : (
                 <span className="vox-m-story-icon-bg">
-                  <Plus size={18} />
+                  <Plus size={22} strokeWidth={2.4} />
                 </span>
               )}
             </span>
             <span className="vox-m-story-plus" aria-hidden="true">
-              <Plus size={10} strokeWidth={3} />
+              <Plus size={12} strokeWidth={3} />
             </span>
           </span>
           <span className="vox-m-story-label">Créer</span>
@@ -120,13 +118,13 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
               type="button"
               className="vox-m-story-item"
               onClick={() => onOpenStoryViewer(idx)}
-              aria-label={`Voir la story de ${group.author.displayName}`}
+              aria-label={`Story de ${group.author.displayName}`}
             >
               <span
                 className={`vox-m-story-ring ${group.hasUnviewed ? 'vox-m-story-ring-unviewed' : 'vox-m-story-ring-viewed'}`}
               >
                 <span className="vox-m-story-inner">
-                  <VoxAvatar name={group.author.displayName} avatarPath={group.author.avatarPath} size={42} />
+                  <VoxAvatar name={group.author.displayName} avatarPath={group.author.avatarPath} size={50} />
                 </span>
               </span>
               <span className="vox-m-story-label">
@@ -141,44 +139,14 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
             type="button"
             className={`vox-m-tab-pill ${showDrafts ? 'active' : ''}`}
             onClick={onToggleDrafts}
-            style={{ marginLeft: 'auto', alignSelf: 'center' }}
+            style={{ marginLeft: 'auto', alignSelf: 'center', flexShrink: 0 }}
           >
             <FileText size={12} /> Brouillons ({drafts.length})
           </button>
         )}
       </section>
 
-      {/* Carte d'accueil compacte (sans superposition) lorsqu'aucun compte n'est connecté */}
-      {!currentUser && (
-        <section className="vox-m-welcome-card">
-          <div className="vox-m-welcome-glow" aria-hidden="true" />
-          <span className="vox-m-eyebrow">RESONO — Sound Propagates.</span>
-          <h2 className="vox-m-welcome-title">
-            Partagez vos idées, photos et votre voix
-          </h2>
-          <p className="vox-m-welcome-desc">
-            Explorez les publications publiques ou créez votre profil RESONO en quelques secondes.
-          </p>
-          <div className="vox-m-welcome-actions">
-            <button
-              type="button"
-              className="vox-m-cta-primary"
-              onClick={() => onOpenAuth('register')}
-            >
-              <UserPlus size={14} /> Créer un compte
-            </button>
-            <button
-              type="button"
-              className="vox-m-cta-secondary"
-              onClick={() => onOpenAuth('login')}
-            >
-              Connexion
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Barre de création rapide compacte en flux normal (jamais superposée au contenu) */}
+      {/* Barre de publication rapide compacte */}
       <div className="vox-m-quick-bar">
         <button
           type="button"
@@ -191,7 +159,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
             size={28}
           />
           <span className="vox-m-quick-placeholder">
-            {currentUser ? 'Quoi de neuf sur RESONO ?' : 'Exprimez-vous sur RESONO…'}
+            {currentUser ? 'Quoi de neuf sur RESONO ?' : 'Publier sur RESONO…'}
           </span>
         </button>
 
@@ -223,7 +191,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
         </div>
       </div>
 
-      {/* Liste des publications */}
+      {/* Liste directe des publications (plus de grand carré "Connecté/Connexion") */}
       <div className="vox-m-posts-stack">
         {loading && posts.length === 0 ? (
           <>
@@ -237,7 +205,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
                 showDrafts
                   ? 'Aucun brouillon enregistré.'
                   : activeTab === 'following' && currentUser
-                    ? 'Abonnez-vous à des créateurs pour suivre leurs publications ici.'
+                    ? 'Ajoutez des amis pour suivre leurs publications ici.'
                     : 'Aucune publication pour le moment. Lancez le fil RESONO !'
               }
             />
@@ -245,9 +213,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
               type="button"
               className="vox-m-cta-primary"
               style={{ marginTop: 10 }}
-              onClick={() =>
-                currentUser ? onOpenComposer('text') : onOpenDiscover()
-              }
+              onClick={() => (currentUser ? onOpenComposer('text') : onOpenDiscover())}
             >
               {currentUser ? 'Publier maintenant' : 'Explorer RESONO'}
             </button>

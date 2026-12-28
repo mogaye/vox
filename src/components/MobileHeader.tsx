@@ -1,15 +1,8 @@
 import React from 'react';
 import {
-  Bell,
   ChevronLeft,
-  Compass,
-  Headphones,
-  LogIn,
-  Moon,
-  Search,
-  SlidersHorizontal,
-  Sun,
-  X,
+  Menu,
+  UserX,
 } from 'lucide-react';
 import type { AppPage } from '../types/audio';
 import type { VoxUser } from '../types/vox';
@@ -23,13 +16,15 @@ interface MobileHeaderProps {
   currentUser: VoxUser | null;
   uiTheme: 'dark' | 'light';
   unreadNotifications: number;
-  searchValue: string;
-  onSearchChange: (val: string) => void;
-  onSearchSubmit: (val: string) => void;
+  unreadMessages?: number;
+  searchValue?: string;
+  onSearchChange?: (val: string) => void;
+  onSearchSubmit?: (val: string) => void;
   onBack: () => void;
   onNavigate: (page: AppPage) => void;
-  onToggleTheme: () => void;
+  onToggleTheme?: () => void;
   onOpenAuth: () => void;
+  onOpenMenu: () => void;
 }
 
 const PAGE_TITLES: Partial<Record<AppPage, string>> = {
@@ -43,11 +38,14 @@ const PAGE_TITLES: Partial<Record<AppPage, string>> = {
   vox_collections: 'Enregistrés',
   vox_stats: 'Statistiques',
   vox_admin: 'Modération',
+  vox_friends: 'Amis',
+  vox_groups: 'Groupes',
+  vox_pages: 'Pages',
   vox_legal: 'Mentions légales',
   vox_help: 'Aide',
   vox_not_found: 'Introuvable',
-  settings: 'Réglages',
-  home: 'Audio local',
+  settings: 'Paramètres',
+  home: 'Mode musique',
   all: 'Bibliothèque audio',
   playlists: 'Playlists',
   categories: 'Catégories',
@@ -57,6 +55,14 @@ const PAGE_TITLES: Partial<Record<AppPage, string>> = {
   transcriptions: 'Transcriptions',
   folders: 'Dossiers',
   storage: 'Stockage',
+  radio_home: 'RESONO Radio',
+  radio_explore: 'Explorer Radio',
+  radio_favorites: 'Radios favorites',
+  radio_history: 'Historique radio',
+  radio_playlists: 'Listes radio',
+  radio_submit: 'Proposer une radio',
+  radio_premium: 'Free & Premium',
+  radio_admin: 'Admin Radio',
 };
 
 export const MobileHeader: React.FC<MobileHeaderProps> = ({
@@ -66,127 +72,65 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   currentUser,
   uiTheme,
   unreadNotifications,
-  searchValue,
-  onSearchChange,
-  onSearchSubmit,
+  unreadMessages = 0,
   onBack,
   onNavigate,
-  onToggleTheme,
   onOpenAuth,
+  onOpenMenu,
 }) => {
   const isFeed = activePage === 'vox_feed' || activePage === 'vox_vitrine';
+  const totalAlerts = unreadNotifications + unreadMessages;
 
   if (isFeed) {
-    const firstName = currentUser?.displayName?.trim().split(/\s+/)[0] ?? null;
-
     return (
-      <header className="vox-m-header vox-m-header-feed" aria-label="En-tête mobile RESONO">
-        <div className="vox-m-header-top">
-          <div className="vox-m-brand-block">
-            <button
-              type="button"
-              className="vox-m-wordmark-btn"
-              onClick={() => onNavigate('vox_feed')}
-              aria-label="Accueil RESONO"
-            >
-              <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
-              <span className="vox-m-wordmark resono-wordmark-text">RESONO</span>
-            </button>
-            <span className="vox-m-greeting">
-              {firstName ? (
-                <>
-                  Bonjour, <strong>{firstName}</strong>
-                </>
-              ) : (
-                'Votre voix. Votre monde.'
-              )}
-            </span>
-          </div>
-
-          <div className="vox-m-header-actions">
-            <button
-              type="button"
-              className="vox-m-icon-btn"
-              onClick={onToggleTheme}
-              aria-label={uiTheme === 'light' ? 'Activer le mode sombre' : 'Activer le mode clair'}
-              title={uiTheme === 'light' ? 'Mode sombre' : 'Mode clair'}
-            >
-              {uiTheme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-            </button>
-
-            <button
-              type="button"
-              className="vox-m-icon-btn"
-              onClick={() => onNavigate('vox_notifications')}
-              aria-label="Notifications"
-              title="Notifications"
-            >
-              <Bell size={15} />
-              {unreadNotifications > 0 && (
-                <span className="vox-m-dot-badge" aria-label={`${unreadNotifications} non lues`} />
-              )}
-            </button>
-
-            {currentUser ? (
-              <button
-                type="button"
-                className="vox-m-avatar-btn"
-                onClick={() => onNavigate('vox_profile')}
-                aria-label="Mon profil"
-              >
-                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={30} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="vox-m-icon-btn vox-m-auth-btn"
-                onClick={onOpenAuth}
-                aria-label="Connexion"
-                title="Connexion"
-              >
-                <LogIn size={15} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <form
-          className="vox-m-search-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSearchSubmit(searchValue.trim());
-          }}
+      <header className="vox-m-header resono-m-clean-header" aria-label="En-tête mobile RESONO">
+        {/* Gauche : menu trois traits */}
+        <button
+          type="button"
+          className="resono-m-menu-btn"
+          onClick={onOpenMenu}
+          aria-label="Ouvrir le menu RESONO"
+          title="Menu"
         >
-          <div className="vox-m-search-field">
-            <Search size={15} className="vox-m-search-icon" aria-hidden="true" />
-            <input
-              type="search"
-              className="vox-m-search-input"
-              placeholder="Rechercher sur RESONO…"
-              value={searchValue}
-              onChange={(e) => onSearchChange(e.target.value)}
-            />
-            {searchValue && (
-              <button
-                type="button"
-                className="vox-m-search-clear"
-                onClick={() => onSearchChange('')}
-                aria-label="Effacer la recherche"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+          <Menu size={22} strokeWidth={2.2} />
+          {totalAlerts > 0 && <span className="vox-m-dot-badge" aria-label={`${totalAlerts} alertes`} />}
+        </button>
+
+        {/* Centre / gauche : nom RESONO */}
+        <button
+          type="button"
+          className="resono-m-brand-center"
+          onClick={() => onNavigate('vox_feed')}
+          aria-label="Accueil RESONO"
+        >
+          <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
+          <span className="vox-m-wordmark resono-wordmark-text">RESONO</span>
+        </button>
+
+        {/* Droite : icône montrant qui est connecté ou non connecté */}
+        {currentUser ? (
           <button
             type="button"
-            className="vox-m-filter-btn"
-            onClick={() => onNavigate('vox_discover')}
-            aria-label="Filtres et exploration"
-            title="Explorer & filtres"
+            className="resono-m-profile-status-btn connected"
+            onClick={() => onNavigate('vox_profile')}
+            aria-label={`Connecté en tant que ${currentUser.displayName}`}
+            title={`Connecté : ${currentUser.displayName}`}
           >
-            <SlidersHorizontal size={15} />
+            <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={34} />
+            <span className="resono-status-dot online" aria-hidden="true" />
           </button>
-        </form>
+        ) : (
+          <button
+            type="button"
+            className="resono-m-profile-status-btn disconnected"
+            onClick={onOpenAuth}
+            aria-label="Non connecté — Se connecter"
+            title="Non connecté"
+          >
+            <UserX size={18} strokeWidth={2} />
+            <span className="resono-status-dot offline" aria-hidden="true" />
+          </button>
+        )}
       </header>
     );
   }
@@ -197,22 +141,12 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
     <header className="vox-m-header vox-m-header-inner" aria-label="Navigation mobile">
       <div className="vox-m-inner-left">
         {canGoBack || activePage === 'vox_post' || activePage === 'vox_tag' || isLocalSection ? (
-          <button
-            type="button"
-            className="vox-m-icon-btn"
-            onClick={onBack}
-            aria-label="Retour"
-          >
+          <button type="button" className="vox-m-icon-btn" onClick={onBack} aria-label="Retour">
             <ChevronLeft size={21} />
           </button>
         ) : (
-          <button
-            type="button"
-            className="vox-m-icon-btn"
-            onClick={() => onNavigate('vox_feed')}
-            aria-label="Accueil"
-          >
-            <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
+          <button type="button" className="resono-m-menu-btn" onClick={onOpenMenu} aria-label="Ouvrir le menu">
+            <Menu size={21} strokeWidth={2.2} />
           </button>
         )}
       </div>
@@ -220,35 +154,31 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
       <h1 className="vox-m-inner-title">{title}</h1>
 
       <div className="vox-m-header-actions">
-        {activePage === 'vox_discover' ? null : (
-          <button
-            type="button"
-            className="vox-m-icon-btn"
-            onClick={() => onNavigate(isLocalSection ? 'vox_feed' : 'vox_discover')}
-            aria-label={isLocalSection ? 'Retour au fil' : 'Explorer'}
-          >
-            {isLocalSection ? <Compass size={18} /> : <Search size={18} />}
-          </button>
-        )}
-        {!isLocalSection && activePage === 'vox_profile' && (
-          <button
-            type="button"
-            className="vox-m-icon-btn"
-            onClick={() => onNavigate('home')}
-            aria-label="Audio local"
-            title="Audio local"
-          >
-            <Headphones size={18} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="vox-m-icon-btn"
-          onClick={onToggleTheme}
-          aria-label={uiTheme === 'light' ? 'Mode sombre' : 'Mode clair'}
-        >
-          {uiTheme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
+        <button type="button" className="resono-m-menu-btn" onClick={onOpenMenu} aria-label="Menu RESONO">
+          <Menu size={20} strokeWidth={2.2} />
+          {totalAlerts > 0 && <span className="vox-m-dot-badge" aria-hidden="true" />}
         </button>
+        {currentUser ? (
+          <button
+            type="button"
+            className="resono-m-profile-status-btn connected compact"
+            onClick={() => onNavigate('vox_profile')}
+            aria-label="Mon profil"
+          >
+            <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={30} />
+            <span className="resono-status-dot online" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="resono-m-profile-status-btn disconnected compact"
+            onClick={onOpenAuth}
+            aria-label="Non connecté — Se connecter"
+          >
+            <UserX size={16} strokeWidth={2} />
+            <span className="resono-status-dot offline" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </header>
   );
