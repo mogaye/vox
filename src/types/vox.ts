@@ -195,6 +195,30 @@ export interface VoxPersonalStats {
   topPosts: { id: string; title: string; likesCount: number; commentsCount: number; sharesCount: number }[];
 }
 
+export type VoxStoryKind = 'image' | 'text' | 'audio';
+
+export interface VoxStory {
+  id: string;
+  authorId: string;
+  kind: VoxStoryKind;
+  mediaPath: string | null;
+  caption: string;
+  bgGradient: string;
+  durationSec: number | null;
+  createdAt: number;
+  expiresAt: number;
+  viewedByMe: boolean;
+  viewsCount: number;
+  author?: VoxUser;
+}
+
+export interface VoxStoryGroup {
+  author: VoxUser;
+  stories: VoxStory[];
+  hasUnviewed: boolean;
+  latestAt: number;
+}
+
 export const VOX_CATEGORIES = [
   'Général',
   'Voix & Récits',

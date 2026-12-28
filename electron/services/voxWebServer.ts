@@ -498,6 +498,39 @@ export class VoxWebServer {
             return;
           }
 
+          // Stories 24h
+          if (pathname === '/api/stories' && method === 'GET') {
+            sendJson(res, 200, this.vox.listActiveStories(viewer?.id ?? null));
+            return;
+          }
+          if (pathname === '/api/stories' && method === 'POST') {
+            if (!viewer) return sendError(res, 401, 'Connexion requise.');
+            const b = await readJsonBody(req);
+            const created = this.vox.createStory(viewer.id, {
+              kind: (b.kind as 'image' | 'text' | 'audio') || 'text',
+              mediaPath: typeof b.mediaPath === 'string' ? b.mediaPath : null,
+              caption: typeof b.caption === 'string' ? b.caption : '',
+              bgGradient: typeof b.bgGradient === 'string' ? b.bgGradient : undefined,
+              durationSec: typeof b.durationSec === 'number' ? b.durationSec : null,
+            });
+            sendJson(res, 201, created);
+            return;
+          }
+          if (pathname.startsWith('/api/stories/') && pathname.endsWith('/view') && method === 'POST') {
+            if (!viewer) return sendError(res, 401, 'Connexion requise.');
+            const sid = pathname.slice('/api/stories/'.length, -'/view'.length);
+            this.vox.markStoryViewed(sid, viewer.id);
+            sendJson(res, 200, { ok: true });
+            return;
+          }
+          if (pathname.startsWith('/api/stories/') && method === 'DELETE') {
+            if (!viewer) return sendError(res, 401, 'Connexion requise.');
+            const sid = pathname.slice('/api/stories/'.length);
+            this.vox.deleteStory(sid, viewer.id);
+            sendJson(res, 200, { ok: true });
+            return;
+          }
+
           // Local audio read endpoints for Web browser synchronized view
           if (pathname === '/api/library/tracks' && method === 'GET') {
             sendJson(res, 200, this.db.getAllTracks(false));

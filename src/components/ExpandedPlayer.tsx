@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import {
+  ChevronDown,
   Clock,
   Download,
   Edit2,
   Heart,
   Mic,
   Moon,
-  Music,
   Pause,
   Play,
   Repeat,
@@ -16,6 +16,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Subtitles,
   Volume2,
@@ -23,10 +24,9 @@ import {
   X,
 } from 'lucide-react';
 import type { AudioTrack, TranscriptSegment } from '../types/audio';
-import { CATEGORY_LABELS, SUBCATEGORY_LABELS } from '../types/audio';
+import { CATEGORY_LABELS } from '../types/audio';
 import type { RepeatMode, SleepTimerMode } from '../store/useAudioPlayer';
 import {
-  formatBytes,
   formatDuration,
   getArtworkUrl,
   getDisplayTitle,
@@ -119,10 +119,12 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [editingSegId, setEditingSegId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
-  const [showTranscriptDrawer, setShowTranscriptDrawer] = useState(segments.length > 0);
+  const [viewMode, setViewMode] = useState<'cover' | 'lyrics'>('cover');
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   const total = duration > 0 ? duration : track.durationSec ?? 0;
   const remaining = Math.max(0, total - currentTime);
+  const progressPct = total > 0 ? Math.min(100, (currentTime / total) * 100) : 0;
   const artwork = getArtworkUrl(track.artworkPath);
 
   const activeSegment = segments.find(
@@ -133,493 +135,447 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
     ? segments.filter((s) => s.text.toLowerCase().includes(transcriptSearch.toLowerCase()))
     : segments;
 
-  const renderTranscriptBox = () => (
-    <div
-      className="glass-card"
-      style={{
-        padding: 16,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        height: subtitleMode === 'side' ? '56vh' : 220,
-        background: 'rgba(18, 22, 36, 0.56)',
-        backdropFilter: 'blur(30px)',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-          <Mic size={15} color="#22d3ee" />
-          <span>Transcription synchronisée</span>
-          {track.transcriptLanguage && (
-            <span className="pill" style={{ background: 'rgba(34,211,238,0.16)', color: '#67e8f9' }}>
-              {getLanguageLabel(track.transcriptLanguage)}
-            </span>
-          )}
-        </div>
+  const cycleSpeed = () => {
+    const idx = SPEEDS.indexOf(playbackSpeed);
+    const next = SPEEDS[(idx + 1) % SPEEDS.length];
+    onSpeedChange(next);
+  };
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <select
-            className="select-input"
-            style={{ fontSize: 12, padding: '4px 8px' }}
-            value={selectedLang}
-            onChange={(e) => setSelectedLang(e.target.value)}
-          >
-            <option value="auto">Langue : Auto</option>
-            <option value="fr">Français</option>
-            <option value="en">Anglais</option>
-            <option value="ar">Arabe</option>
-            <option value="es">Espagnol</option>
-            <option value="de">Allemand</option>
-          </select>
-
-          <button
-            className="btn btn-primary"
-            style={{ fontSize: 12, padding: '5px 11px' }}
-            disabled={transcribing}
-            onClick={() => onTranscribe(track.id, selectedLang, false)}
-          >
-            {transcribing ? 'Analyse...' : segments.length > 0 ? 'Retranscrire' : 'Transcrire'}
-          </button>
-
-          {track.transcriptStatus === 'no_speech' && (
-            <button
-              className="btn"
-              style={{ fontSize: 12, padding: '5px 10px' }}
-              disabled={transcribing}
-              onClick={() => onTranscribe(track.id, selectedLang, true)}
-            >
-              Forcer
-            </button>
-          )}
-
-          {segments.length > 0 && (
-            <>
-              <button className="btn" style={{ fontSize: 11.5, padding: '4px 9px' }} onClick={() => onExportTranscript(track.id, 'txt')}>
-                <Download size={12} /> TXT
-              </button>
-              <button className="btn" style={{ fontSize: 11.5, padding: '4px 9px' }} onClick={() => onExportTranscript(track.id, 'srt')}>
-                <Download size={12} /> SRT
-              </button>
-              <button className="btn" style={{ fontSize: 11.5, padding: '4px 9px' }} onClick={() => onExportTranscript(track.id, 'vtt')}>
-                <Download size={12} /> VTT
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {transcriptionProgressMsg && (
-        <div style={{ fontSize: 12, color: '#22d3ee' }}>{transcriptionProgressMsg}</div>
-      )}
-
-      {segments.length > 0 && (
-        <input
-          className="search-input"
-          style={{ paddingLeft: 12 }}
-          placeholder="Rechercher un passage..."
-          value={transcriptSearch}
-          onChange={(e) => setTranscriptSearch(e.target.value)}
-        />
-      )}
-
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
-        {segments.length === 0 ? (
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13, padding: '14px 4px' }}>
-            {track.transcriptError ??
-              'Cliquez sur « Transcrire » pour afficher la parole synchronisée en local.'}
-          </div>
-        ) : (
-          filteredSegments.map((seg) => {
-            const isActive = activeSegment?.id === seg.id;
-            const isEditing = editingSegId === seg.id;
-
-            return (
-              <div
-                key={seg.id}
-                onClick={() => !isEditing && onSeek(seg.startSec)}
-                style={{
-                  padding: '7px 11px',
-                  borderRadius: 10,
-                  cursor: 'pointer',
-                  background: isActive ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255,255,255,0.03)',
-                  border: isActive ? '1px solid rgba(34, 211, 238, 0.45)' : '1px solid transparent',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                }}
-              >
-                <span style={{ color: '#22d3ee', fontSize: 11.5, minWidth: 38 }}>
-                  {formatDuration(seg.startSec)}
-                </span>
-                <div style={{ flex: 1 }}>
-                  {isEditing ? (
-                    <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                      <input
-                        className="select-input"
-                        style={{ flex: 1 }}
-                        value={editingText}
-                        onChange={(e) => setEditingText(e.target.value)}
-                        onKeyDown={async (e) => {
-                          if (e.key === 'Enter') {
-                            await onUpdateSegmentText(seg.id, editingText);
-                            setEditingSegId(null);
-                          }
-                        }}
-                      />
-                      <button
-                        className="btn btn-primary"
-                        style={{ padding: '4px 10px', fontSize: 12 }}
-                        onClick={async () => {
-                          await onUpdateSegmentText(seg.id, editingText);
-                          setEditingSegId(null);
-                        }}
-                      >
-                        OK
-                      </button>
-                    </div>
-                  ) : (
-                    <span style={{ fontSize: 13.5, color: isActive ? '#fff' : 'var(--text-secondary)' }}>
-                      {seg.text}
-                    </span>
-                  )}
-                </div>
-                {!isEditing && (
-                  <button
-                    className="btn btn-icon btn-ghost"
-                    style={{ padding: 3 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingSegId(seg.id);
-                      setEditingText(seg.text);
-                    }}
-                  >
-                    <Edit2 size={12} color="#94a3b8" />
-                  </button>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
+  const sleepLabel =
+    sleepTimer === null
+      ? 'Désactivé'
+      : sleepTimer.type === 'end_of_track'
+        ? 'Fin du titre'
+        : formatDuration(sleepTimer.remainingSec);
 
   return (
-    <div className="expanded-player-backdrop">
-      {/* Barre supérieure flottante épurée (exactement comme la vidéo : bouton × à gauche, pilule centrée, pilule droite) */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <button
-          className="topbar-circle-btn"
-          style={{ width: 40, height: 40 }}
-          onClick={onClose}
-          title="Réduire le lecteur"
-          aria-label="Réduire le lecteur"
-        >
-          <X size={18} />
-        </button>
-
-        <div className="floating-top-pill">
-          <button
-            className="btn btn-ghost"
-            style={{ padding: '3px 8px', fontSize: 12.5, gap: 6 }}
-            onClick={onCycleFluid}
-            title="Cliquer pour changer de design fluide"
-          >
-            <Sparkles size={14} color="#22d3ee" />
-            {fluidPresetName}
-          </button>
-          <span style={{ opacity: 0.2 }}>|</span>
-          <Moon size={14} color={sleepTimer ? '#22d3ee' : '#b2bdd6'} />
-          <select
-            className="select-input"
-            style={{ border: 'none', background: 'transparent', padding: '2px 4px', fontSize: 12.5 }}
-            value={
-              sleepTimer === null
-                ? 'off'
-                : sleepTimer.type === 'end_of_track'
-                  ? 'end'
-                  : 'active'
-            }
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === 'off') onSleepTimerChange(null);
-              else if (v === 'end') onSleepTimerChange('end_of_track');
-              else onSleepTimerChange(Number(v));
-            }}
-          >
-            <option value="off" style={{ background: '#121521' }}>Minuteur de veille</option>
-            <option value="15" style={{ background: '#121521' }}>Veille : 15 min</option>
-            <option value="30" style={{ background: '#121521' }}>Veille : 30 min</option>
-            <option value="45" style={{ background: '#121521' }}>Veille : 45 min</option>
-            <option value="60" style={{ background: '#121521' }}>Veille : 60 min</option>
-            <option value="end" style={{ background: '#121521' }}>Fin du fichier</option>
-            {sleepTimer?.type === 'minutes' && (
-              <option value="active" style={{ background: '#121521' }}>
-                Reste {formatDuration(sleepTimer.remainingSec)}
-              </option>
-            )}
-          </select>
-        </div>
-
-        <div className="floating-top-pill">
-          <button
-            className="btn btn-icon btn-ghost"
-            style={{ padding: 4 }}
-            onClick={onToggleMute}
-            title="Volume"
-          >
-            {muted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.02}
-            value={muted ? 0 : volume}
-            onChange={(e) => onVolumeChange(Number(e.target.value))}
-            className="progress-range"
-            style={{ width: 68 }}
-          />
-          <select
-            className="select-input"
-            style={{ border: 'none', background: 'transparent', padding: '2px 4px', fontSize: 12 }}
-            value={playbackSpeed}
-            onChange={(e) => onSpeedChange(Number(e.target.value))}
-            title="Vitesse de lecture"
-          >
-            {SPEEDS.map((sp) => (
-              <option key={sp} value={sp} style={{ background: '#121521' }}>
-                {sp}x
-              </option>
-            ))}
-          </select>
-          <button
-            className="btn btn-icon btn-ghost"
-            style={{ padding: 4, color: showTranscriptDrawer ? '#22d3ee' : '#b2bdd6' }}
-            onClick={() => setShowTranscriptDrawer((v) => !v)}
-            title="Transcription & Paroles"
-          >
-            <Mic size={15} />
-          </button>
-          <button
-            className="btn btn-icon btn-ghost"
-            style={{ padding: 4, color: subtitlesEnabled ? '#22d3ee' : '#94a3b8' }}
-            onClick={onToggleSubtitles}
-            title="Activer / désactiver les sous-titres"
-          >
-            <Subtitles size={15} />
-          </button>
-          <select
-            className="select-input"
-            style={{ border: 'none', background: 'transparent', padding: '2px 4px', fontSize: 12 }}
-            value={subtitleMode}
-            onChange={(e) => {
-              const m = e.target.value as 'none' | 'below' | 'side' | 'overlay';
-              onChangeSubtitleMode(m);
-              if (m !== 'none') setShowTranscriptDrawer(true);
-            }}
-          >
-            <option value="none" style={{ background: '#121521' }}>Sans texte</option>
-            <option value="below" style={{ background: '#121521' }}>Sous le lecteur</option>
-            <option value="side" style={{ background: '#121521' }}>À côté</option>
-            <option value="overlay" style={{ background: '#121521' }}>Sous-titres</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Zone centrale ouverte sur le background fluide */}
-      <div
-        style={{
-          flex: 1,
-          display: 'grid',
-          gridTemplateColumns:
-            subtitlesEnabled && subtitleMode === 'side' && (segments.length > 0 || showTranscriptDrawer)
-              ? '1fr 1fr'
-              : '1fr',
-          alignItems: 'center',
-          gap: 24,
-          maxWidth: 1120,
-          width: '100%',
-          margin: '0 auto',
-          minHeight: 0,
-        }}
-      >
+    <div className="resono-fs-backdrop" role="dialog" aria-modal="true" aria-label="Lecteur plein écran">
+      {/* Couche de fond atmosphérique */}
+      {artwork ? (
         <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 18,
-          }}
-        >
-          {/* Médaillon central lumineux quand aucune boîte de transcription n'occupe le centre */}
-          {(!subtitlesEnabled ||
-            subtitleMode === 'none' ||
-            (subtitleMode === 'below' && segments.length === 0 && !showTranscriptDrawer && !transcribing)) && (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-              <div className={`fullscreen-medallion ${isPlaying ? 'playing' : ''}`}>
+          className="resono-fs-ambient-art"
+          style={{ backgroundImage: `url(${artwork})` }}
+          aria-hidden="true"
+        />
+      ) : (
+        <div className="resono-fs-ambient-grad" aria-hidden="true" />
+      )}
+      <div className="resono-fs-scrim" aria-hidden="true" />
+
+      <div className="resono-fs-shell">
+        {/* 1. Barre supérieure épurée (3 zones) */}
+        <header className="resono-fs-header">
+          <button
+            type="button"
+            className="resono-fs-icon-btn"
+            onClick={onClose}
+            aria-label="Réduire"
+            title="Réduire"
+          >
+            <ChevronDown size={22} />
+          </button>
+
+          <div className="resono-fs-header-meta">
+            <span className="resono-fs-kicker">RESONO AUDIO</span>
+            <span className="resono-fs-context">
+              {CATEGORY_LABELS[track.category]}
+              {sleepTimer ? ` · Veille ${sleepLabel}` : ''}
+            </span>
+          </div>
+
+          <div className="resono-fs-header-right">
+            <button
+              type="button"
+              className={`resono-fs-icon-btn ${viewMode === 'lyrics' ? 'active' : ''}`}
+              onClick={() => setViewMode((v) => (v === 'lyrics' ? 'cover' : 'lyrics'))}
+              aria-label="Transcription & paroles"
+              title="Transcription & paroles"
+            >
+              <Mic size={17} />
+            </button>
+            <button
+              type="button"
+              className={`resono-fs-icon-btn ${optionsOpen ? 'active' : ''}`}
+              onClick={() => setOptionsOpen((v) => !v)}
+              aria-label="Options de lecture"
+              title="Options de lecture"
+            >
+              <SlidersHorizontal size={17} />
+            </button>
+          </div>
+        </header>
+
+        {/* 2. Scène centrale : Pochette OU Transcription (jamais empilées en désordre) */}
+        <main className="resono-fs-stage">
+          {viewMode === 'cover' ? (
+            <div className="resono-fs-art-wrap">
+              <div className={`resono-fs-art-card ${isPlaying ? 'playing' : ''}`}>
                 {artwork ? (
                   <img
                     src={artwork}
                     alt={getDisplayTitle(track)}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    className="resono-fs-art-img"
                   />
                 ) : (
-                  renderCategoryIcon(track.category, 64, '#e0f2fe')
+                  <div className="resono-fs-art-fallback">
+                    <div className="resono-fs-ring r1" aria-hidden="true" />
+                    <div className="resono-fs-ring r2" aria-hidden="true" />
+                    {renderCategoryIcon(track.category, 68, '#EEF4FF')}
+                  </div>
                 )}
               </div>
-              <div style={{ textAlign: 'center', maxWidth: 520 }}>
-                <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', textShadow: '0 4px 24px rgba(0,0,0,0.45)' }}>
-                  {getDisplayTitle(track)}
+
+              {subtitlesEnabled && subtitleMode === 'overlay' && activeSegment && (
+                <div className="resono-fs-subtitle-line">
+                  {activeSegment.text}
                 </div>
-                <div style={{ fontSize: 13.5, color: 'rgba(244,247,255,0.75)', marginTop: 4 }}>
-                  {track.tagArtist ? `${track.tagArtist} · ` : ''}
-                  {CATEGORY_LABELS[track.category]}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Sous-titre flottant pur sur le fond fluide */}
-          {subtitlesEnabled && subtitleMode === 'overlay' && segments.length > 0 && (
-            <div className="subtitle-overlay-box" style={{ maxWidth: 680 }}>
-              {activeSegment ? activeSegment.text : '…'}
-            </div>
-          )}
-
-          {subtitlesEnabled &&
-            subtitleMode === 'below' &&
-            (segments.length > 0 || showTranscriptDrawer || transcribing) && (
-              <div style={{ width: '100%', maxWidth: 740 }}>{renderTranscriptBox()}</div>
-            )}
-
-          {playbackError && (
-            <div style={{ color: '#fca5a5', fontSize: 13 }}>{playbackError}</div>
-          )}
-        </div>
-
-        {subtitlesEnabled &&
-          subtitleMode === 'side' &&
-          (segments.length > 0 || showTranscriptDrawer || transcribing) &&
-          renderTranscriptBox()}
-      </div>
-
-      {/* Carte flottante verre dépoli en bas au centre (exactement comme la vidéo de référence) */}
-      <div className="floating-player-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                overflow: 'hidden',
-                background: 'linear-gradient(135deg, rgba(16,102,198,0.65), rgba(34,211,238,0.35))',
-                border: '1px solid rgba(255,255,255,0.2)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              {artwork ? (
-                <img src={artwork} alt={getDisplayTitle(track)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                renderCategoryIcon(track.category, 20, '#fff')
               )}
             </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {getDisplayTitle(track)}
+          ) : (
+            <div className="resono-fs-lyrics-panel">
+              <div className="resono-fs-lyrics-head">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <Mic size={15} color="#1CE2FF" />
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>Transcription</span>
+                  {track.transcriptLanguage && (
+                    <span className="resono-fs-lang-text">
+                      · {getLanguageLabel(track.transcriptLanguage)}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <select
+                    className="resono-fs-select"
+                    value={selectedLang}
+                    onChange={(e) => setSelectedLang(e.target.value)}
+                    aria-label="Langue"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="fr">FR</option>
+                    <option value="en">EN</option>
+                    <option value="ar">AR</option>
+                    <option value="es">ES</option>
+                    <option value="de">DE</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ fontSize: 12, padding: '6px 12px' }}
+                    disabled={transcribing}
+                    onClick={() => onTranscribe(track.id, selectedLang, false)}
+                  >
+                    {transcribing ? 'Analyse…' : segments.length > 0 ? 'Relancer' : 'Transcrire'}
+                  </button>
+                </div>
               </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {track.tagArtist ? `${track.tagArtist} · ` : ''}
-                {CATEGORY_LABELS[track.category]} · {SUBCATEGORY_LABELS[track.subcategory]} · {formatBytes(track.sizeBytes)}
+
+              {transcriptionProgressMsg && (
+                <div style={{ fontSize: 12, color: '#1CE2FF' }}>{transcriptionProgressMsg}</div>
+              )}
+
+              {segments.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    className="resono-fs-search"
+                    placeholder="Rechercher un passage…"
+                    value={transcriptSearch}
+                    onChange={(e) => setTranscriptSearch(e.target.value)}
+                  />
+                  <button type="button" className="resono-fs-mini-btn" onClick={() => onExportTranscript(track.id, 'txt')} title="Exporter TXT">
+                    <Download size={13} />
+                  </button>
+                </div>
+              )}
+
+              <div className="resono-fs-lyrics-list">
+                {segments.length === 0 ? (
+                  <div className="resono-fs-lyrics-empty">
+                    {track.transcriptError ?? 'Appuyez sur Transcrire pour afficher la parole synchronisée.'}
+                  </div>
+                ) : (
+                  filteredSegments.map((seg) => {
+                    const isActive = activeSegment?.id === seg.id;
+                    const isEditing = editingSegId === seg.id;
+                    return (
+                      <div
+                        key={seg.id}
+                        className={`resono-fs-lyric-row ${isActive ? 'active' : ''}`}
+                        onClick={() => !isEditing && onSeek(seg.startSec)}
+                      >
+                        <span className="resono-fs-lyric-time">{formatDuration(seg.startSec)}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          {isEditing ? (
+                            <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+                              <input
+                                className="resono-fs-search"
+                                value={editingText}
+                                onChange={(e) => setEditingText(e.target.value)}
+                                onKeyDown={async (e) => {
+                                  if (e.key === 'Enter') {
+                                    await onUpdateSegmentText(seg.id, editingText);
+                                    setEditingSegId(null);
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                style={{ padding: '4px 10px', fontSize: 12 }}
+                                onClick={async () => {
+                                  await onUpdateSegmentText(seg.id, editingText);
+                                  setEditingSegId(null);
+                                }}
+                              >
+                                OK
+                              </button>
+                            </div>
+                          ) : (
+                            <span>{seg.text}</span>
+                          )}
+                        </div>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            className="resono-fs-mini-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingSegId(seg.id);
+                              setEditingText(seg.text);
+                            }}
+                            aria-label="Modifier"
+                          >
+                            <Edit2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
+            </div>
+          )}
+
+          {playbackError && <div className="resono-fs-error">{playbackError}</div>}
+        </main>
+
+        {/* 3. Dock de commandes unifié en bas */}
+        <footer className="resono-fs-dock">
+          {/* Titre / Artiste + Favoris */}
+          <div className="resono-fs-meta-row">
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <h1 className="resono-fs-title">{getDisplayTitle(track)}</h1>
+              <p className="resono-fs-subtitle">
+                {track.tagArtist || CATEGORY_LABELS[track.category]}
+              </p>
+            </div>
+            <div className="resono-fs-meta-actions">
+              <button
+                type="button"
+                className={`resono-fs-icon-btn ${track.isFavorite ? 'accent' : ''}`}
+                onClick={() => onToggleFavorite(track.id)}
+                aria-label="Favori"
+              >
+                <Heart size={20} fill={track.isFavorite ? '#1CE2FF' : 'none'} />
+              </button>
+              <button
+                type="button"
+                className={`resono-fs-icon-btn ${track.listenLater ? 'accent' : ''}`}
+                onClick={() => onToggleListenLater(track.id)}
+                aria-label="À écouter plus tard"
+              >
+                <Clock size={19} />
+              </button>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            <button className="btn btn-icon" style={{ padding: 7 }} onClick={() => onToggleFavorite(track.id)} title="Favori">
-              <Heart
-                size={15}
-                color={track.isFavorite ? '#22d3ee' : '#fff'}
-                fill={track.isFavorite ? '#22d3ee' : 'none'}
-              />
+          {/* Barre de progression & compteurs */}
+          <div className="resono-fs-progress-wrap">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, total)}
+              step={0.1}
+              value={Math.min(currentTime, total || currentTime)}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              className="resono-fs-scrubber"
+              style={{
+                background: `linear-gradient(to right, #FFFFFF ${progressPct}%, rgba(255,255,255,0.2) ${progressPct}%)`,
+              }}
+              aria-label="Position de lecture"
+            />
+            <div className="resono-fs-times">
+              <span>{formatDuration(currentTime)}</span>
+              <span>-{formatDuration(remaining)}</span>
+            </div>
+          </div>
+
+          {/* Commandes principales */}
+          <div className="resono-fs-transport">
+            <button
+              type="button"
+              className={`resono-fs-tbtn ${shuffle ? 'active' : ''}`}
+              onClick={onToggleShuffle}
+              aria-label="Aléatoire"
+            >
+              <Shuffle size={19} />
             </button>
-            <button className="btn btn-icon" style={{ padding: 7 }} onClick={() => onToggleListenLater(track.id)} title="À écouter plus tard">
-              <Clock size={15} color={track.listenLater ? '#22d3ee' : '#fff'} />
+            <button type="button" className="resono-fs-tbtn" onClick={onPrev} aria-label="Précédent">
+              <SkipBack size={26} fill="currentColor" />
+            </button>
+            <button
+              type="button"
+              className="resono-fs-play-btn"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Lecture'}
+            >
+              {isPlaying ? (
+                <Pause size={28} fill="#06070D" strokeWidth={0} />
+              ) : (
+                <Play size={28} fill="#06070D" strokeWidth={0} style={{ marginLeft: 3 }} />
+              )}
+            </button>
+            <button type="button" className="resono-fs-tbtn" onClick={onNext} aria-label="Suivant">
+              <SkipForward size={26} fill="currentColor" />
+            </button>
+            <button
+              type="button"
+              className={`resono-fs-tbtn ${repeatMode !== 'off' ? 'active' : ''}`}
+              onClick={onCycleRepeat}
+              aria-label={`Répétition : ${repeatMode}`}
+            >
+              {repeatMode === 'one' ? <Repeat1 size={19} /> : <Repeat size={19} />}
+            </button>
+          </div>
+
+          {/* Rangée secondaire compacte */}
+          <div className="resono-fs-utils">
+            <button type="button" className="resono-fs-util-btn" onClick={() => onSkipBy(-10)} aria-label="Reculer de 10 secondes">
+              <RotateCcw size={16} />
+              <span>10s</span>
+            </button>
+
+            <div className="resono-fs-vol">
+              <button type="button" className="resono-fs-util-btn" onClick={onToggleMute} aria-label="Volume">
+                {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={muted ? 0 : volume}
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                className="resono-fs-vol-slider"
+                aria-label="Niveau du volume"
+              />
+            </div>
+
+            <button type="button" className="resono-fs-util-btn speed" onClick={cycleSpeed} aria-label="Vitesse de lecture">
+              {playbackSpeed}×
+            </button>
+
+            <button type="button" className="resono-fs-util-btn" onClick={() => onSkipBy(10)} aria-label="Avancer de 10 secondes">
+              <span>10s</span>
+              <RotateCw size={16} />
+            </button>
+          </div>
+        </footer>
+      </div>
+
+      {/* Feuille d'options organisée (ambiance, veille, sous-titres, vitesse) */}
+      {optionsOpen && (
+        <div className="resono-fs-sheet-backdrop" onClick={() => setOptionsOpen(false)}>
+          <div className="resono-fs-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="resono-fs-sheet-head">
+              <span style={{ fontWeight: 700, fontSize: 15 }}>Options de lecture</span>
+              <button type="button" className="resono-fs-icon-btn" onClick={() => setOptionsOpen(false)} aria-label="Fermer">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="resono-fs-sheet-group">
+              <div className="resono-fs-sheet-label">
+                <Moon size={14} /> Minuteur de veille
+              </div>
+              <div className="resono-fs-chip-row">
+                {[
+                  { label: 'Off', val: null },
+                  { label: '15 m', val: 15 },
+                  { label: '30 m', val: 30 },
+                  { label: '45 m', val: 45 },
+                  { label: '60 m', val: 60 },
+                  { label: 'Fin', val: 'end_of_track' as const },
+                ].map((opt) => {
+                  const active =
+                    (opt.val === null && sleepTimer === null) ||
+                    (opt.val === 'end_of_track' && sleepTimer?.type === 'end_of_track') ||
+                    (typeof opt.val === 'number' && sleepTimer?.type === 'minutes' && Math.ceil(sleepTimer.remainingSec / 60) === opt.val);
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      className={`resono-fs-opt-btn ${active ? 'active' : ''}`}
+                      onClick={() => onSleepTimerChange(opt.val)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="resono-fs-sheet-group">
+              <div className="resono-fs-sheet-label">
+                <Subtitles size={14} /> Sous-titres & transcription
+              </div>
+              <div className="resono-fs-chip-row">
+                <button
+                  type="button"
+                  className={`resono-fs-opt-btn ${subtitlesEnabled ? 'active' : ''}`}
+                  onClick={onToggleSubtitles}
+                >
+                  {subtitlesEnabled ? 'Activés' : 'Désactivés'}
+                </button>
+                {(['none', 'below', 'overlay'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`resono-fs-opt-btn ${subtitleMode === m ? 'active' : ''}`}
+                    onClick={() => onChangeSubtitleMode(m)}
+                  >
+                    {m === 'none' ? 'Sans' : m === 'below' ? 'Sous lecteur' : 'Incrustés'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="resono-fs-sheet-group">
+              <div className="resono-fs-sheet-label">Vitesse de lecture</div>
+              <div className="resono-fs-chip-row">
+                {SPEEDS.map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    className={`resono-fs-opt-btn ${playbackSpeed === sp ? 'active' : ''}`}
+                    onClick={() => onSpeedChange(sp)}
+                  >
+                    {sp}×
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="resono-fs-sheet-action"
+              onClick={onCycleFluid}
+            >
+              <Sparkles size={15} color="#1CE2FF" />
+              <span>Ambiance visuelle : {fluidPresetName}</span>
             </button>
           </div>
         </div>
-
-        {/* Commandes de transport */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, marginBottom: 12 }}>
-          <button className="btn btn-icon btn-ghost" onClick={onToggleShuffle} title="Aléatoire">
-            <Shuffle size={16} color={shuffle ? '#22d3ee' : '#b2bdd6'} />
-          </button>
-          <button className="btn btn-icon btn-ghost" onClick={onPrev} title="Précédent">
-            <SkipBack size={19} />
-          </button>
-          <button className="btn btn-icon btn-ghost" onClick={() => onSkipBy(-10)} title="Reculer 10s">
-            <RotateCcw size={16} />
-          </button>
-          <button
-            onClick={onTogglePlay}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: '50%',
-              border: 'none',
-              background: '#ffffff',
-              color: '#05070e',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 22px rgba(255,255,255,0.3)',
-            }}
-            title="Lecture / Pause (Espace)"
-          >
-            {isPlaying ? <Pause size={20} fill="#05070e" /> : <Play size={20} fill="#05070e" style={{ marginLeft: 2 }} />}
-          </button>
-          <button className="btn btn-icon btn-ghost" onClick={() => onSkipBy(10)} title="Avancer 10s">
-            <RotateCw size={16} />
-          </button>
-          <button className="btn btn-icon btn-ghost" onClick={onNext} title="Suivant">
-            <SkipForward size={19} />
-          </button>
-          <button className="btn btn-icon btn-ghost" onClick={onCycleRepeat} title={`Répétition : ${repeatMode}`}>
-            {repeatMode === 'one' ? (
-              <Repeat1 size={16} color="#22d3ee" />
-            ) : (
-              <Repeat size={16} color={repeatMode === 'all' ? '#22d3ee' : '#b2bdd6'} />
-            )}
-          </button>
-        </div>
-
-        {/* Barre de progression et compteurs */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 5 }}>
-          <span>{formatDuration(currentTime)}</span>
-          <span>-{formatDuration(remaining)}</span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={Math.max(1, total)}
-          step={0.1}
-          value={Math.min(currentTime, total || currentTime)}
-          onChange={(e) => onSeek(Number(e.target.value))}
-          className="progress-range"
-          style={{
-            width: '100%',
-            height: 5,
-            background: `linear-gradient(to right, #ffffff ${
-              total > 0 ? (currentTime / total) * 100 : 0
-            }%, rgba(255,255,255,0.22) 0%)`,
-          }}
-        />
-      </div>
+      )}
     </div>
   );
 };

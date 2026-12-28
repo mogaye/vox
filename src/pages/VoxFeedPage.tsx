@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   FileText,
   Globe,
   Image as ImageIcon,
   Mic,
+  Plus,
   Send,
   Sparkles,
   UserPlus,
@@ -13,6 +14,7 @@ import type {
   VoxConversation,
   VoxPost,
   VoxPostKind,
+  VoxStoryGroup,
   VoxUser,
   VoxVisibility,
 } from '../types/vox';
@@ -20,6 +22,7 @@ import { getVoxClient } from '../api/client';
 import { VoxAvatar, VoxEmptyIllustration, VoxWelcomeIllustration } from '../components/VoxGraphics';
 import { VoxPostCard } from '../components/VoxPostCard';
 import { MobileFeedView } from '../components/MobileFeedView';
+import { StoryCreatorModal, StoryViewerModal } from '../components/StoryModals';
 import { useIsMobile } from '../hooks/useIsMobile';
 
 interface VoxFeedPageProps {
@@ -86,38 +89,89 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
   const [quickText, setQuickText] = useState('');
   const [quickVisibility, setQuickVisibility] = useState<VoxVisibility>('public');
   const [sendingQuick, setSendingQuick] = useState(false);
+  const [storyGroups, setStoryGroups] = useState<VoxStoryGroup[]>([]);
+  const [showStoryCreator, setShowStoryCreator] = useState(false);
+  const [viewingStoryIdx, setViewingStoryIdx] = useState<number | null>(null);
+
+  const loadStories = useCallback(async () => {
+    if (!client.voxListStories) return;
+    try {
+      const data = await client.voxListStories(token);
+      setStoryGroups(Array.isArray(data) ? data : []);
+    } catch {
+      // ignore transient story fetch errors
+    }
+  }, [client, token]);
+
+  useEffect(() => {
+    loadStories();
+  }, [loadStories]);
+
+  const storyModals = (
+    <>
+      {showStoryCreator && token && (
+        <StoryCreatorModal
+          token={token}
+          onCreated={loadStories}
+          onClose={() => setShowStoryCreator(false)}
+          onToast={onToast}
+        />
+      )}
+      {viewingStoryIdx !== null && storyGroups.length > 0 && (
+        <StoryViewerModal
+          groups={storyGroups}
+          initialGroupIndex={viewingStoryIdx}
+          currentUser={currentUser}
+          token={token}
+          onClose={() => {
+            setViewingStoryIdx(null);
+            loadStories();
+          }}
+          onMutated={loadStories}
+          onOpenAuthor={onOpenAuthor}
+          onToast={onToast}
+        />
+      )}
+    </>
+  );
 
   if (isMobile) {
     return (
-      <MobileFeedView
-        posts={posts}
-        drafts={drafts}
-        knownUsers={knownUsers}
-        loading={loading}
-        activeTab={activeTab}
-        showDrafts={showDrafts}
-        currentUser={currentUser}
-        token={token}
-        webUrl={webUrl}
-        socialAudioActiveId={socialAudioActiveId}
-        socialAudioPlaying={socialAudioPlaying}
-        socialAudioTime={socialAudioTime}
-        socialAudioDuration={socialAudioDuration}
-        collections={collections}
-        conversations={conversations}
-        onChangeTab={onChangeTab}
-        onToggleDrafts={onToggleDrafts}
-        onOpenComposer={onOpenComposer}
-        onOpenAuth={onOpenAuth}
-        onToggleSocialAudio={onToggleSocialAudio}
-        onOpenAuthor={onOpenAuthor}
-        onOpenHandle={onOpenHandle}
-        onOpenTag={onOpenTag}
-        onOpenPost={onOpenPost}
-        onOpenDiscover={onOpenDiscover}
-        onPostMutated={onPostMutated}
-        onToast={onToast}
-      />
+      <>
+        <MobileFeedView
+          posts={posts}
+          drafts={drafts}
+          storyGroups={storyGroups}
+          knownUsers={knownUsers}
+          loading={loading}
+          activeTab={activeTab}
+          showDrafts={showDrafts}
+          currentUser={currentUser}
+          token={token}
+          webUrl={webUrl}
+          socialAudioActiveId={socialAudioActiveId}
+          socialAudioPlaying={socialAudioPlaying}
+          socialAudioTime={socialAudioTime}
+          socialAudioDuration={socialAudioDuration}
+          collections={collections}
+          conversations={conversations}
+          onChangeTab={onChangeTab}
+          onToggleDrafts={onToggleDrafts}
+          onOpenComposer={onOpenComposer}
+          onOpenStoryCreator={() => setShowStoryCreator(true)}
+          onOpenStoryViewer={(idx) => setViewingStoryIdx(idx)}
+          onOpenAuth={onOpenAuth}
+          onToggleSocialAudio={onToggleSocialAudio}
+          onOpenAuthor={onOpenAuthor}
+          onOpenHandle={onOpenHandle}
+          onOpenTag={onOpenTag}
+          onOpenPost={onOpenPost}
+          onOpenDiscover={onOpenDiscover}
+          onPostMutated={onPostMutated}
+          onToast={onToast}
+        />
+        {storyModals}
+      </>
     );
   }
 
@@ -164,10 +218,10 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
 
   return (
     <div className="vox-feed-column vox-page-enter" style={{ paddingBottom: 14 }}>
-      {/* En-tête épuré façon maquette : Fil VOX à gauche, onglets discrets à droite */}
+      {/* En-tête épuré façon maquette : Fil RESONO à gauche, onglets discrets à droite */}
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, padding: '2px 4px' }}>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
-          Fil VOX
+          Fil RESONO
         </h1>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -202,7 +256,7 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
               onClick={onToggleDrafts}
               style={{
                 background: showDrafts ? '#14151A' : 'none',
-                color: showDrafts ? '#FFFFFF' : '#315BFF',
+                color: showDrafts ? '#FFFFFF' : '#2B6FFF',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: 999,
                 padding: '3px 10px',
@@ -219,6 +273,52 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
         </div>
       </div>
 
+      {/* Stories 24h (desktop) */}
+      <section className="vox-m-stories-strip" style={{ padding: '4px 2px 2px' }} aria-label="Stories RESONO">
+        <button
+          type="button"
+          className="vox-m-story-item"
+          onClick={() => (currentUser ? setShowStoryCreator(true) : onOpenAuth('register'))}
+          aria-label="Ajouter une story"
+        >
+          <span className="vox-m-story-ring vox-m-story-self">
+            <span className="vox-m-story-inner">
+              {currentUser ? (
+                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={42} />
+              ) : (
+                <span className="vox-m-story-icon-bg">
+                  <Plus size={18} />
+                </span>
+              )}
+            </span>
+            <span className="vox-m-story-plus" aria-hidden="true">
+              <Plus size={10} strokeWidth={3} />
+            </span>
+          </span>
+          <span className="vox-m-story-label">Créer</span>
+        </button>
+
+        {storyGroups.map((group, idx) => (
+          <button
+            key={group.author.id}
+            type="button"
+            className="vox-m-story-item"
+            onClick={() => setViewingStoryIdx(idx)}
+          >
+            <span
+              className={`vox-m-story-ring ${group.hasUnviewed ? 'vox-m-story-ring-unviewed' : 'vox-m-story-ring-viewed'}`}
+            >
+              <span className="vox-m-story-inner">
+                <VoxAvatar name={group.author.displayName} avatarPath={group.author.avatarPath} size={42} />
+              </span>
+            </span>
+            <span className="vox-m-story-label">
+              {currentUser?.id === group.author.id ? 'Ma story' : group.author.displayName.split(' ')[0]}
+            </span>
+          </button>
+        ))}
+      </section>
+
       {/* Carte d'accueil Vitrine lorsqu'aucun utilisateur n'est connecté */}
       {!currentUser && (
         <div
@@ -231,14 +331,14 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
           }}
         >
           <div>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', color: '#315BFF' }}>
-              VOX — YOUR VOICE. YOUR WORLD.
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.14em', color: '#2B6FFF' }}>
+              RESONO — SOUND PROPAGATES.
             </div>
             <h2 style={{ margin: '6px 0 8px', fontSize: 21, fontWeight: 800, lineHeight: 1.25 }}>
               Partagez vos idées, photos, affiches et votre voix
             </h2>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Aucun compte par défaut n’est créé automatiquement. Parcourez le fil public, explorez les créateurs ou créez votre profil VOX.
+              Aucun compte par défaut n’est créé automatiquement. Parcourez le fil public, explorez les créateurs ou créez votre profil RESONO.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 14 }}>
               <button className="btn btn-primary" onClick={() => onOpenAuth('register')}>
@@ -409,6 +509,7 @@ export const VoxFeedPage: React.FC<VoxFeedPageProps> = ({
           </button>
         </div>
       </form>
+      {storyModals}
     </div>
   );
 };

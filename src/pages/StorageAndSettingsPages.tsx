@@ -19,6 +19,7 @@ import type { VoxUser } from '../types/vox';
 import { CATEGORY_LABELS } from '../types/audio';
 import { formatBytes, formatDurationLong, getDisplayTitle } from '../utils/format';
 import { getStoredToken, getVoxClient } from '../api/client';
+import { ResonoBrandKitModal, ResonoMonogram } from '../components/ResonoLogo';
 
 export const StoragePage: React.FC<{
   onRevealInFolder: (trackId: string) => void;
@@ -217,6 +218,7 @@ export const SettingsPage: React.FC<{
 
   const [webUrl, setWebUrl] = useState<string | null>(null);
   const [blockedUsers, setBlockedUsers] = useState<VoxUser[]>([]);
+  const [showBrandKit, setShowBrandKit] = useState(false);
 
   const refreshModel = () => {
     getVoxClient().getTranscriptionModelStatus().then(setModelStatus);
@@ -241,12 +243,40 @@ export const SettingsPage: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 820 }}>
       <div>
         <h1 style={{ margin: 0, fontSize: 22, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <SettingsIcon size={21} color="#a78bfa" /> Paramètres & Confidentialité
+          <SettingsIcon size={21} color="#4B3BFF" /> Paramètres & Confidentialité
         </h1>
         <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
           Configuration de l’analyse locale, de la classification et de la reconnaissance vocale.
         </div>
       </div>
+
+      {/* Identité visuelle RESONO (livrables SVG téléchargeables) */}
+      <div
+        className="glass-card"
+        style={{
+          padding: 18,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <ResonoMonogram size={46} variant={theme === 'light' ? 'light' : 'color'} withContainer />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>Identité visuelle RESONO</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              Logo principal, monogramme R, icône mobile, monochrome et palette SVG.
+            </div>
+          </div>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setShowBrandKit(true)}>
+          Ouvrir le kit de marque
+        </button>
+      </div>
+
+      {showBrandKit && <ResonoBrandKitModal onClose={() => setShowBrandKit(false)} />}
 
       {/* Établi & Rempart : Apparence et blocages */}
       <div className="glass-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -254,7 +284,7 @@ export const SettingsPage: React.FC<{
         {onChangeTheme && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <div style={{ fontWeight: 600 }}>Thème de l’interface VOX</div>
+              <div style={{ fontWeight: 600 }}>Thème de l’interface RESONO</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 Contraste lisible en mode sombre ou clair sans altérer vos photos ni affiches.
               </div>

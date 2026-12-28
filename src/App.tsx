@@ -1808,6 +1808,16 @@ export const App: React.FC = () => {
                 transcriptionsCount={transcriptionsCount}
                 scanProgress={scanProgress}
                 hasPendingScan={hasPendingScan}
+                hasActiveMedia={Boolean(activeMiniMedia)}
+                isMediaPlaying={Boolean(activeMiniMedia?.isPlaying)}
+                onToggleMediaPlay={() => {
+                  if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
+                    socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
+                  } else {
+                    socialPlayer.pauseSocialAudio();
+                    player.togglePlayPause();
+                  }
+                }}
                 onNavigate={navigateTo}
                 onTriggerScan={() => client.startScan().then(refreshLibrary)}
                 onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
@@ -1826,31 +1836,33 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {/* NOUVEAU MINI-LECTEUR FLOTTANT SECONDAIRE DÉPLAÇABLE */}
-          <FloatingMiniPlayer
-            media={activeMiniMedia}
-            mode={miniPlayerMode}
-            onChangeMode={changeMiniPlayerMode}
-            onTogglePlay={() => {
-              if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
-                socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
-              } else {
-                socialPlayer.pauseSocialAudio();
-                player.togglePlayPause();
-              }
-            }}
-            onPrev={player.playPrev}
-            onNext={() => player.playNext(false)}
-            onSeek={(sec) => {
-              if (activeMiniMedia?.source === 'social') socialPlayer.seekSocialAudio(sec);
-              else player.seek(sec);
-            }}
-            onVolume={(v) => {
-              if (activeMiniMedia?.source === 'social') socialPlayer.setSocialVolume(v);
-              else player.setVolume(v);
-            }}
-            onOpenFullPlayer={() => player.setExpanded(true)}
-          />
+          {/* MINI-LECTEUR FLOTTANT : masqué sur le fil social mobile (remplacé par Play/Pause sur l'icône flottante) */}
+          {(!isMobile || isLocalSection) && (
+            <FloatingMiniPlayer
+              media={activeMiniMedia}
+              mode={miniPlayerMode}
+              onChangeMode={changeMiniPlayerMode}
+              onTogglePlay={() => {
+                if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
+                  socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
+                } else {
+                  socialPlayer.pauseSocialAudio();
+                  player.togglePlayPause();
+                }
+              }}
+              onPrev={player.playPrev}
+              onNext={() => player.playNext(false)}
+              onSeek={(sec) => {
+                if (activeMiniMedia?.source === 'social') socialPlayer.seekSocialAudio(sec);
+                else player.seek(sec);
+              }}
+              onVolume={(v) => {
+                if (activeMiniMedia?.source === 'social') socialPlayer.setSocialVolume(v);
+                else player.setVolume(v);
+              }}
+              onOpenFullPlayer={() => player.setExpanded(true)}
+            />
+          )}
         </div>
       )}
 

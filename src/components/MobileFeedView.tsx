@@ -12,6 +12,7 @@ import type {
   VoxConversation,
   VoxPost,
   VoxPostKind,
+  VoxStoryGroup,
   VoxUser,
 } from '../types/vox';
 import { VoxAvatar, VoxEmptyIllustration } from './VoxGraphics';
@@ -20,6 +21,7 @@ import { VoxPostCard } from './VoxPostCard';
 interface MobileFeedViewProps {
   posts: VoxPost[];
   drafts: VoxPost[];
+  storyGroups: VoxStoryGroup[];
   knownUsers: VoxUser[];
   loading: boolean;
   activeTab: 'for_you' | 'following' | 'trending' | 'world';
@@ -36,6 +38,8 @@ interface MobileFeedViewProps {
   onChangeTab: (tab: 'for_you' | 'following' | 'trending' | 'world') => void;
   onToggleDrafts: () => void;
   onOpenComposer: (kind: VoxPostKind, draft?: VoxPost | null) => void;
+  onOpenStoryCreator: () => void;
+  onOpenStoryViewer: (groupIndex: number) => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   onToggleSocialAudio: (post: VoxPost) => void;
   onOpenAuthor: (userId: string) => void;
@@ -50,6 +54,7 @@ interface MobileFeedViewProps {
 export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
   posts,
   drafts,
+  storyGroups,
   knownUsers,
   loading,
   activeTab,
@@ -66,6 +71,8 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
   onChangeTab,
   onToggleDrafts,
   onOpenComposer,
+  onOpenStoryCreator,
+  onOpenStoryViewer,
   onOpenAuth,
   onToggleSocialAudio,
   onOpenAuthor,
@@ -80,12 +87,13 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
 
   return (
     <div className="vox-m-feed vox-page-enter">
-      {/* Rangée compacte : uniquement Créer (+ vrais créateurs s'il y en a) */}
-      <section className="vox-m-stories-strip" aria-label="Créer et créateurs">
+      {/* Rangée Stories : Créer + stories actives des amis */}
+      <section className="vox-m-stories-strip" aria-label="Stories et créations">
         <button
           type="button"
           className="vox-m-story-item"
-          onClick={() => (currentUser ? onOpenComposer('text') : onOpenAuth('register'))}
+          onClick={() => (currentUser ? onOpenStoryCreator() : onOpenAuth('register'))}
+          aria-label="Ajouter une story"
         >
           <span className="vox-m-story-ring vox-m-story-self">
             <span className="vox-m-story-inner">
@@ -104,21 +112,29 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
           <span className="vox-m-story-label">Créer</span>
         </button>
 
-        {knownUsers.slice(0, 6).map((u) => (
-          <button
-            key={u.id}
-            type="button"
-            className="vox-m-story-item"
-            onClick={() => onOpenAuthor(u.id)}
-          >
-            <span className="vox-m-story-ring vox-m-story-ring-user">
-              <span className="vox-m-story-inner">
-                <VoxAvatar name={u.displayName} avatarPath={u.avatarPath} size={42} />
+        {storyGroups.map((group, idx) => {
+          const isMe = currentUser?.id === group.author.id;
+          return (
+            <button
+              key={group.author.id}
+              type="button"
+              className="vox-m-story-item"
+              onClick={() => onOpenStoryViewer(idx)}
+              aria-label={`Voir la story de ${group.author.displayName}`}
+            >
+              <span
+                className={`vox-m-story-ring ${group.hasUnviewed ? 'vox-m-story-ring-unviewed' : 'vox-m-story-ring-viewed'}`}
+              >
+                <span className="vox-m-story-inner">
+                  <VoxAvatar name={group.author.displayName} avatarPath={group.author.avatarPath} size={42} />
+                </span>
               </span>
-            </span>
-            <span className="vox-m-story-label">{u.displayName.split(' ')[0]}</span>
-          </button>
-        ))}
+              <span className="vox-m-story-label">
+                {isMe ? 'Ma story' : group.author.displayName.split(' ')[0]}
+              </span>
+            </button>
+          );
+        })}
 
         {currentUser && drafts.length > 0 && (
           <button
@@ -136,12 +152,12 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
       {!currentUser && (
         <section className="vox-m-welcome-card">
           <div className="vox-m-welcome-glow" aria-hidden="true" />
-          <span className="vox-m-eyebrow">VOX — Your Voice. Your World.</span>
+          <span className="vox-m-eyebrow">RESONO — Sound Propagates.</span>
           <h2 className="vox-m-welcome-title">
             Partagez vos idées, photos et votre voix
           </h2>
           <p className="vox-m-welcome-desc">
-            Explorez les publications publiques ou créez votre profil VOX en quelques secondes.
+            Explorez les publications publiques ou créez votre profil RESONO en quelques secondes.
           </p>
           <div className="vox-m-welcome-actions">
             <button
@@ -170,12 +186,12 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
           onClick={() => (currentUser ? onOpenComposer('text') : onOpenAuth('login'))}
         >
           <VoxAvatar
-            name={currentUser?.displayName ?? 'V'}
+            name={currentUser?.displayName ?? 'R'}
             avatarPath={currentUser?.avatarPath}
             size={28}
           />
           <span className="vox-m-quick-placeholder">
-            {currentUser ? 'Quoi de neuf sur VOX ?' : 'Exprimez-vous sur VOX…'}
+            {currentUser ? 'Quoi de neuf sur RESONO ?' : 'Exprimez-vous sur RESONO…'}
           </span>
         </button>
 
@@ -186,7 +202,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
             onClick={() => (currentUser ? onOpenComposer('audio') : onOpenAuth('login'))}
             aria-label="Publier un audio"
           >
-            <Mic size={15} color="#315BFF" />
+            <Mic size={15} color="#2B6FFF" />
           </button>
           <button
             type="button"
@@ -202,7 +218,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
             onClick={() => (currentUser ? onOpenComposer('poster') : onOpenAuth('login'))}
             aria-label="Créer un poster"
           >
-            <Sparkles size={15} color="#852BFF" />
+            <Sparkles size={15} color="#4B3BFF" />
           </button>
         </div>
       </div>
@@ -222,7 +238,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
                   ? 'Aucun brouillon enregistré.'
                   : activeTab === 'following' && currentUser
                     ? 'Abonnez-vous à des créateurs pour suivre leurs publications ici.'
-                    : 'Aucune publication pour le moment. Lancez le fil VOX !'
+                    : 'Aucune publication pour le moment. Lancez le fil RESONO !'
               }
             />
             <button
@@ -233,7 +249,7 @@ export const MobileFeedView: React.FC<MobileFeedViewProps> = ({
                 currentUser ? onOpenComposer('text') : onOpenDiscover()
               }
             >
-              {currentUser ? 'Publier maintenant' : 'Explorer VOX'}
+              {currentUser ? 'Publier maintenant' : 'Explorer RESONO'}
             </button>
           </div>
         ) : (

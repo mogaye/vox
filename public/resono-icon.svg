@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="rmMain" x1="20" y1="18" x2="108" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7A5CFF"/>
+      <stop offset="48%" stop-color="#2B6FFF"/>
+      <stop offset="100%" stop-color="#1CE2FF"/>
+    </linearGradient>
+    <radialGradient id="rmGlow" cx="68%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#1CE2FF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#4B3BFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#06070D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rmBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#121628"/>
+      <stop offset="100%" stop-color="#060811"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="34" fill="url(#rmBg)" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+  <rect x="4" y="4" width="120" height="120" rx="34" fill="url(#rmGlow)"/>
+  <path d="M38 96V37C38 33.134 41.134 30 45 30H63C77.36 30 88 39.5 88 52.5C88 64.6 78.4 73.6 64.8 74.7L49 75.8" stroke="url(#rmMain)" stroke-width="10.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M59 75.2L87 97" stroke="url(#rmMain)" stroke-width="10.4" stroke-linecap="round"/>
+  <path d="M95.6 41.2C101.4 46.2 101.4 58.8 95.6 63.8" stroke="#1CE2FF" stroke-width="5" stroke-linecap="round" opacity="0.92"/>
+  <path d="M104.6 34.2C112.8 42.2 112.8 62.8 104.6 70.8" stroke="#1CE2FF" stroke-width="4" stroke-linecap="round" opacity="0.56"/>
+  <circle cx="62.4" cy="52.4" r="6.2" fill="#1CE2FF"/>
+</svg>

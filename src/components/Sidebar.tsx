@@ -29,6 +29,7 @@ import type { AppPage, Playlist, ScanProgress } from '../types/audio';
 import type { VoxUser } from '../types/vox';
 import { getVoxClient } from '../api/client';
 import { getArtworkUrl, getVoxMediaUrl } from '../utils/format';
+import { ResonoMonogram } from './ResonoLogo';
 
 interface SidebarProps {
   activePage: AppPage;
@@ -169,25 +170,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', marginBottom: 8 }}
             title={currentUser ? `Ouvrir le profil @${currentUser.handle}` : 'Connexion / Créer un compte'}
           >
-            {/* Disque créatif pastel VOX à gauche */}
+            {/* Monogramme officiel RESONO à gauche */}
             <div
               className="sidebar-vox-disc"
               style={{
                 width: 48,
                 height: 48,
-                borderRadius: '50%',
-                background: 'linear-gradient(135deg, #DBEAFE 0%, #F3E8FF 50%, #FDE68A 100%)',
+                borderRadius: 15,
                 display: 'grid',
                 placeItems: 'center',
                 marginRight: -12,
-                boxShadow: '0 6px 16px rgba(99, 102, 241, 0.14)',
-                fontWeight: 900,
-                fontSize: 13,
-                color: '#315BFF',
-                letterSpacing: '0.04em',
+                boxShadow: '0 8px 20px rgba(75, 59, 255, 0.28)',
               }}
             >
-              VOX
+              <ResonoMonogram size={48} variant="color" withContainer />
             </div>
             {/* Avatar utilisateur superposé à droite */}
             <div
@@ -215,11 +211,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={currentUser ? () => onNavigate('vox_profile') : onOpenAuth}
             style={{ textAlign: 'center', cursor: 'pointer' }}
           >
-            <div style={{ fontWeight: 800, fontSize: 14.5, lineHeight: 1.2 }}>
-              {currentUser ? currentUser.displayName : 'VOX Social'}
+            <div
+              style={{
+                fontFamily: "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
+                fontWeight: 700,
+                fontSize: 14.5,
+                letterSpacing: currentUser ? '-0.01em' : '0.14em',
+                lineHeight: 1.2,
+              }}
+            >
+              {currentUser ? currentUser.displayName : 'RESONO'}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              {currentUser ? `@${currentUser.handle}` : 'Connexion / Inscription'}
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+              {currentUser ? `@${currentUser.handle}` : 'Sound propagates.'}
             </div>
           </div>
         </div>
@@ -404,22 +408,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             title={webUrl ? `Ouvrir la version Web sur ${webUrl}` : 'Accéder aux réglages Web & Mobile'}
           >
             <div style={{ position: 'relative', width: 46, height: 46 }}>
-              <div
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 14,
-                  background: 'linear-gradient(135deg, #852BFF, #315BFF 55%, #20D9FF)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: '#fff',
-                  fontWeight: 900,
-                  fontSize: 13,
-                  boxShadow: '0 8px 20px rgba(49, 91, 255, 0.28)',
-                }}
-              >
-                VOX
-              </div>
+              <ResonoMonogram size={46} variant="color" withContainer />
               {promoAvatars[0]?.avatarPath && (
                 <img
                   src={getVoxMediaUrl(promoAvatars[0].avatarPath) ?? ''}
@@ -454,7 +443,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
             <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span>VOX Web & Mobile</span>
+              <span>RESONO Web & Mobile</span>
               <ExternalLink size={11} />
             </div>
           </div>

@@ -1,14 +1,20 @@
 {
-  "name": "VOX — Your Voice. Your World.",
-  "short_name": "VOX",
-  "description": "Réseau social multimédia international avec lecture audio locale intégrée.",
+  "name": "RESONO — Sound Propagates.",
+  "short_name": "RESONO",
+  "description": "Réseau social audio international avec stories 24 h et lecteur audio local haute fidélité.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#05050A",
-  "theme_color": "#852BFF",
+  "background_color": "#06070D",
+  "theme_color": "#4B3BFF",
   "icons": [
     {
-      "src": "/vox-icon.svg",
+      "src": "/resono-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/resono-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     }

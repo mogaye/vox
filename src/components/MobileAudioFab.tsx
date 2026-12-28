@@ -12,6 +12,8 @@ import {
   ListMusic,
   Mic,
   Music2,
+  Pause,
+  Play,
   X,
 } from 'lucide-react';
 import type { AppPage, ScanProgress } from '../types/audio';
@@ -27,6 +29,9 @@ interface MobileAudioFabProps {
   transcriptionsCount: number;
   scanProgress: ScanProgress;
   hasPendingScan: boolean;
+  hasActiveMedia?: boolean;
+  isMediaPlaying?: boolean;
+  onToggleMediaPlay?: () => void;
   onNavigate: (page: AppPage) => void;
   onTriggerScan: () => void;
   onResumeScan: () => void;
@@ -41,6 +46,7 @@ interface FabPos {
 
 const STORAGE_KEY = 'vox_mobile_audio_fab_pos';
 const FAB_SIZE = 40;
+const PILL_WIDTH = 82;
 const EDGE_MARGIN = 10;
 const TOP_SAFE = 72;
 const BOTTOM_SAFE = 92;
@@ -56,10 +62,10 @@ function getEffectiveViewport(): { w: number; h: number; zoom: number } {
   };
 }
 
-function clampPos(x: number, y: number): FabPos {
+function clampPos(x: number, y: number, fabW = FAB_SIZE): FabPos {
   const { w, h } = getEffectiveViewport();
   const minX = EDGE_MARGIN;
-  const maxX = Math.max(minX, w - FAB_SIZE - EDGE_MARGIN);
+  const maxX = Math.max(minX, w - fabW - EDGE_MARGIN);
   const minY = TOP_SAFE;
   const maxY = Math.max(minY, h - FAB_SIZE - BOTTOM_SAFE);
   return {
@@ -68,9 +74,9 @@ function clampPos(x: number, y: number): FabPos {
   };
 }
 
-function loadSavedPos(): FabPos {
+function loadSavedPos(fabW = FAB_SIZE): FabPos {
   const { w, h } = getEffectiveViewport();
-  const fallback: FabPos = clampPos(w - FAB_SIZE - EDGE_MARGIN, h * 0.68);
+  const fallback: FabPos = clampPos(w - fabW - EDGE_MARGIN, h * 0.68, fabW);
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
@@ -84,9 +90,9 @@ function loadSavedPos(): FabPos {
         ? parsed.xRatio * w
         : parsed.side === 'left'
           ? EDGE_MARGIN
-          : w - FAB_SIZE - EDGE_MARGIN;
+          : w - fabW - EDGE_MARGIN;
     const y = typeof parsed.yRatio === 'number' ? parsed.yRatio * h : h * 0.68;
-    return clampPos(x, y);
+    return clampPos(x, y, fabW);
   } catch {
     return fallback;
   }
@@ -112,6 +118,9 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
   transcriptionsCount,
   scanProgress,
   hasPendingScan,
+  hasActiveMedia = false,
+  isMediaPlaying = false,
+  onToggleMediaPlay,
   onNavigate,
   onTriggerScan,
   onResumeScan,
@@ -119,7 +128,8 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
   onPickFiles,
 }) => {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<FabPos>(() => loadSavedPos());
+  const effectiveW = hasActiveMedia && onToggleMediaPlay ? PILL_WIDTH : FAB_SIZE;
+  const [pos, setPos] = useState<FabPos>(() => loadSavedPos(effectiveW));
   const [dragging, setDragging] = useState(false);
   const canScan = isElectronRuntime() || isAndroidNativeAudioAvailable();
 
@@ -131,11 +141,16 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
     startY: number;
     moved: boolean;
     zoom: number;
+    action: 'menu' | 'togglePlay';
   } | null>(null);
 
   useEffect(() => {
+    setPos((prev) => clampPos(prev.x, prev.y, effectiveW));
+  }, [effectiveW]);
+
+  useEffect(() => {
     const onResize = () => {
-      setPos((prev) => clampPos(prev.x, prev.y));
+      setPos((prev) => clampPos(prev.x, prev.y, effectiveW));
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
@@ -143,9 +158,12 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
     };
-  }, []);
+  }, [effectiveW]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    action: 'menu' | 'togglePlay'
+  ) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const { zoom } = getEffectiveViewport();
     dragRef.current = {
@@ -156,6 +174,7 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
       startY: pos.y,
       moved: false,
       zoom,
+      action,
     };
     setDragging(true);
     try {
@@ -174,7 +193,7 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
       d.moved = true;
     }
     if (d.moved) {
-      setPos(clampPos(d.startX + dx, d.startY + dy));
+      setPos(clampPos(d.startX + dx, d.startY + dy, effectiveW));
     }
   };
 
@@ -185,12 +204,16 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
     setDragging(false);
 
     if (!d.moved) {
-      setOpen((prev) => !prev);
+      if (d.action === 'togglePlay' && onToggleMediaPlay) {
+        onToggleMediaPlay();
+      } else {
+        setOpen((prev) => !prev);
+      }
       return;
     }
 
     setPos((prev) => {
-      const next = clampPos(prev.x, prev.y);
+      const next = clampPos(prev.x, prev.y, effectiveW);
       savePos(next);
       return next;
     });
@@ -223,26 +246,65 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
 
   return (
     <>
-      <button
-        type="button"
-        className={`vox-m-audio-fab ${isLocalSection ? 'active' : ''} ${dragging ? 'dragging' : ''}`}
-        style={{
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
-        }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
-        aria-label="Mon Audio Local"
-        title="Mon Audio Local (déplaçable)"
-        aria-expanded={open}
-      >
-        <Music2 size={17} strokeWidth={2.2} />
-        {totalTracks > 0 && (
-          <span className="vox-m-audio-fab-dot" aria-hidden="true" />
-        )}
-      </button>
+      {hasActiveMedia && onToggleMediaPlay ? (
+        <div
+          className={`vox-m-audio-fab-pill ${isLocalSection ? 'active' : ''} ${dragging ? 'dragging' : ''}`}
+          style={{
+            left: `${pos.x}px`,
+            top: `${pos.y}px`,
+          }}
+          role="group"
+          aria-label="Contrôle audio flottant"
+        >
+          <button
+            type="button"
+            className={`vox-m-audio-fab-part play ${isMediaPlaying ? 'playing' : ''}`}
+            onPointerDown={(e) => handlePointerDown(e, 'togglePlay')}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            aria-label={isMediaPlaying ? 'Mettre en pause' : 'Lire'}
+            title={isMediaPlaying ? 'Pause (déplaçable)' : 'Play (déplaçable)'}
+          >
+            {isMediaPlaying ? <Pause size={16} strokeWidth={2.4} /> : <Play size={16} strokeWidth={2.4} style={{ marginLeft: 1 }} />}
+          </button>
+          <span className="vox-m-audio-fab-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="vox-m-audio-fab-part"
+            onPointerDown={(e) => handlePointerDown(e, 'menu')}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            aria-label="Mon Audio Local"
+            title="Mon Audio Local"
+            aria-expanded={open}
+          >
+            <Music2 size={15} strokeWidth={2.2} />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`vox-m-audio-fab ${isLocalSection ? 'active' : ''} ${dragging ? 'dragging' : ''}`}
+          style={{
+            left: `${pos.x}px`,
+            top: `${pos.y}px`,
+          }}
+          onPointerDown={(e) => handlePointerDown(e, 'menu')}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          aria-label="Mon Audio Local"
+          title="Mon Audio Local (déplaçable)"
+          aria-expanded={open}
+        >
+          <Music2 size={17} strokeWidth={2.2} />
+          {totalTracks > 0 && (
+            <span className="vox-m-audio-fab-dot" aria-hidden="true" />
+          )}
+        </button>
+      )}
 
       {open && (
         <div

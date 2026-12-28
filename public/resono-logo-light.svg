@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 160" fill="none">
+  <defs>
+    <linearGradient id="llGrad" x1="40" y1="26" x2="132" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B28FF"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="160" rx="28" fill="#F4F6FD"/>
+  <g transform="translate(36, 22)">
+    <rect x="4" y="4" width="108" height="108" rx="30" fill="#FFFFFF" stroke="rgba(10,13,24,0.08)" stroke-width="1.5"/>
+    <path d="M34 86V33C34 29.6 36.6 27 40 27H56C69 27 78.5 35.6 78.5 47.4C78.5 58.3 69.8 66.5 57.6 67.5L43.5 68.5" stroke="url(#llGrad)" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M52.5 67.9L77.5 87.2" stroke="url(#llGrad)" stroke-width="9.2" stroke-linecap="round"/>
+    <path d="M85.2 37.2C90.4 41.7 90.4 53.1 85.2 57.6" stroke="#2563EB" stroke-width="4.4" stroke-linecap="round" opacity="0.9"/>
+    <path d="M93.3 30.8C100.7 38.1 100.7 56.7 93.3 64" stroke="#06B6D4" stroke-width="3.6" stroke-linecap="round" opacity="0.56"/>
+    <circle cx="55.6" cy="47.4" r="5.5" fill="#3B28FF"/>
+  </g>
+  <text x="176" y="96" font-family="Outfit, Plus Jakarta Sans, system-ui, sans-serif" font-size="56" font-weight="700" letter-spacing="12" fill="#0A0D18">RESONO</text>
+  <circle cx="355" cy="76" r="5" fill="#2563EB"/>
+  <text x="178" y="122" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="13" font-weight="500" letter-spacing="4.2" fill="#5B6275">SOUND PROPAGATES</text>
+</svg>

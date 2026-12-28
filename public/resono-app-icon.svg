@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="appBg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141932"/>
+      <stop offset="50%" stop-color="#090B16"/>
+      <stop offset="100%" stop-color="#04050A"/>
+    </linearGradient>
+    <radialGradient id="appAura1" cx="72%" cy="30%" r="58%">
+      <stop offset="0%" stop-color="#1CE2FF" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#4B3BFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#06070D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="appAura2" cx="22%" cy="78%" r="48%">
+      <stop offset="0%" stop-color="#7A5CFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#06070D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="appStroke" x1="180" y1="160" x2="860" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B70FF"/>
+      <stop offset="45%" stop-color="#2B6FFF"/>
+      <stop offset="100%" stop-color="#1CE2FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#appBg)"/>
+  <rect width="1024" height="1024" rx="224" fill="url(#appAura1)"/>
+  <rect width="1024" height="1024" rx="224" fill="url(#appAura2)"/>
+  <rect x="18" y="18" width="988" height="988" rx="208" stroke="rgba(255,255,255,0.12)" stroke-width="6"/>
+  <path d="M294 762V298C294 267 319 242 350 242H494C608 242 694 318 694 422C694 519 617 591 508 600L382 609" stroke="url(#appStroke)" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M462 604L686 774" stroke="url(#appStroke)" stroke-width="84" stroke-linecap="round"/>
+  <path d="M754 332C800 372 800 472 754 512" stroke="#1CE2FF" stroke-width="38" stroke-linecap="round" opacity="0.94"/>
+  <path d="M826 274C892 338 892 504 826 568" stroke="#1CE2FF" stroke-width="30" stroke-linecap="round" opacity="0.54"/>
+  <circle cx="490" cy="422" r="48" fill="#1CE2FF"/>
+</svg>

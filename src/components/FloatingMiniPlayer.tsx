@@ -284,8 +284,9 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
           type="button"
           className="btn btn-icon btn-ghost"
           data-testid="mini-player-expand"
-          onClick={() => onChangeMode('expanded')}
-          title="Développer le mini-lecteur"
+          onClick={() => (media.source === 'local' ? onOpenFullPlayer() : onChangeMode('expanded'))}
+          title={media.source === 'local' ? 'Plein écran' : 'Développer le mini-lecteur'}
+          aria-label="Plein écran"
           style={{ padding: 5 }}
         >
           <Maximize2 size={14} />
@@ -341,13 +342,14 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
           {media.source === 'local' && (
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-icon btn-ghost"
               data-testid="mini-player-open-full"
               onClick={onOpenFullPlayer}
-              style={{ padding: '3px 8px', fontSize: 11 }}
-              title="Ouvrir le lecteur complet"
+              style={{ padding: 5 }}
+              aria-label="Plein écran"
+              title="Plein écran"
             >
-              Lecteur complet
+              <Maximize2 size={14} />
             </button>
           )}
           <button

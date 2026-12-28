@@ -1,54 +1,13 @@
 import React from 'react';
 import { getVoxMediaUrl } from '../utils/format';
+import { ResonoLogo } from './ResonoLogo';
 
 export const VoxLogo: React.FC<{ size?: number; showText?: boolean; subtitle?: string }> = ({
   size = 34,
   showText = true,
-  subtitle = 'YOUR VOICE. YOUR WORLD.',
+  subtitle = 'SOUND PROPAGATES',
 }) => (
-  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Logo VOX">
-      <defs>
-        <linearGradient id="voxLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#852BFF" />
-          <stop offset="50%" stopColor="#315BFF" />
-          <stop offset="100%" stopColor="#20D9FF" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="#12121D" stroke="url(#voxLogoGrad)" strokeWidth="2.5" />
-      <path
-        d="M15 21 L26 44 L32 30 L38 44 L49 21"
-        fill="none"
-        stroke="url(#voxLogoGrad)"
-        strokeWidth="4.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="32" cy="15" r="2.8" fill="#20D9FF" />
-    </svg>
-    {showText && (
-      <div>
-        <div
-          style={{
-            fontWeight: 800,
-            fontSize: 17,
-            letterSpacing: '0.06em',
-            background: 'linear-gradient(90deg, #FFFFFF 20%, #B44AFF 65%, #20D9FF 100%)',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            lineHeight: 1.05,
-          }}
-        >
-          VOX
-        </div>
-        {subtitle && (
-          <div style={{ fontSize: 9.5, letterSpacing: '0.12em', color: '#A5A5B8', marginTop: 2 }}>
-            {subtitle}
-          </div>
-        )}
-      </div>
-    )}
-  </div>
+  <ResonoLogo size={size} variant="color" showText={showText} subtitle={subtitle} />
 );
 
 export const VoxAvatar: React.FC<{
@@ -156,14 +115,14 @@ export const VoxLoadingScreen: React.FC = () => (
       zIndex: 120,
     }}
   >
-    <VoxLogo size={54} subtitle="YOUR VOICE. YOUR WORLD." />
+    <VoxLogo size={56} subtitle="SOUND PROPAGATES" />
     <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
       <span className="eq-bars">
         <span />
         <span />
         <span />
       </span>
-      <span style={{ fontSize: 12.5, color: '#A5A5B8' }}>Chargement de VOX…</span>
+      <span style={{ fontSize: 12.5, color: '#9AA3BC' }}>Chargement de RESONO…</span>
     </div>
   </div>
 );

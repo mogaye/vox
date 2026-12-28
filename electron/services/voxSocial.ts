@@ -16,6 +16,9 @@ import type {
   VoxPostMedia,
   VoxPostStatus,
   VoxReport,
+  VoxStory,
+  VoxStoryGroup,
+  VoxStoryKind,
   VoxUser,
   VoxVisibility,
 } from '../../src/types/vox.js';
@@ -230,6 +233,30 @@ export class VoxSocialService {
         resolution_note TEXT,
         created_at INTEGER NOT NULL,
         FOREIGN KEY (reporter_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS vox_stories (
+        id TEXT PRIMARY KEY,
+        author_id TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'text',
+        media_path TEXT,
+        caption TEXT NOT NULL DEFAULT '',
+        bg_gradient TEXT NOT NULL DEFAULT 'linear-gradient(145deg, #121628 0%, #4B3BFF 58%, #1CE2FF 100%)',
+        duration_sec REAL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        FOREIGN KEY (author_id) REFERENCES vox_users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_vox_stories_expires ON vox_stories(expires_at DESC);
+
+      CREATE TABLE IF NOT EXISTS vox_story_views (
+        story_id TEXT NOT NULL,
+        viewer_id TEXT NOT NULL,
+        viewed_at INTEGER NOT NULL,
+        PRIMARY KEY (story_id, viewer_id),
+        FOREIGN KEY (story_id) REFERENCES vox_stories(id) ON DELETE CASCADE,
+        FOREIGN KEY (viewer_id) REFERENCES vox_users(id) ON DELETE CASCADE
       );
     `);
   }
@@ -1614,5 +1641,157 @@ export class VoxSocialService {
         .prepare("UPDATE vox_reports SET status = 'dismissed', resolution_note = ? WHERE id = ?")
         .run(note || 'Signalement classé sans suite', reportId);
     }
+  }
+
+  // ===================== STORIES 24H =====================
+
+  listActiveStories(viewerId: string | null): VoxStoryGroup[] {
+    const now = Date.now();
+    // Nettoie automatiquement les stories expirées depuis plus de 1h
+    this.db.prepare('DELETE FROM vox_stories WHERE expires_at < ?').run(now - 3600_000);
+
+    const rows = this.db
+      .prepare(
+        `SELECT s.* FROM vox_stories s
+         JOIN vox_users u ON u.id = s.author_id
+         WHERE s.expires_at > ? AND u.is_suspended = 0
+         ORDER BY s.created_at ASC`
+      )
+      .all(now) as Record<string, unknown>[];
+
+    const blockedSet = new Set<string>();
+    if (viewerId) {
+      const bRows = this.db
+        .prepare('SELECT blocked_id FROM vox_user_blocks WHERE blocker_id = ?')
+        .all(viewerId) as { blocked_id: string }[];
+      for (const b of bRows) blockedSet.add(b.blocked_id);
+    }
+
+    const groups = new Map<string, VoxStoryGroup>();
+    for (const r of rows) {
+      const authorId = String(r.author_id);
+      if (blockedSet.has(authorId)) continue;
+      const storyId = String(r.id);
+
+      const viewsRow = this.db
+        .prepare('SELECT COUNT(*) AS cnt FROM vox_story_views WHERE story_id = ?')
+        .get(storyId) as { cnt: number };
+      const viewedRow = viewerId
+        ? (this.db
+            .prepare('SELECT 1 FROM vox_story_views WHERE story_id = ? AND viewer_id = ?')
+            .get(storyId, viewerId) as { 1: number } | undefined)
+        : undefined;
+
+      const author = this.getUserById(authorId, viewerId);
+      if (!author) continue;
+
+      const story: VoxStory = {
+        id: storyId,
+        authorId,
+        kind: (String(r.kind) as VoxStoryKind) || 'text',
+        mediaPath: r.media_path !== null ? String(r.media_path) : null,
+        caption: String(r.caption ?? ''),
+        bgGradient: String(r.bg_gradient ?? 'linear-gradient(145deg, #121628 0%, #4B3BFF 58%, #1CE2FF 100%)'),
+        durationSec: r.duration_sec !== null && r.duration_sec !== undefined ? Number(r.duration_sec) : null,
+        createdAt: Number(r.created_at),
+        expiresAt: Number(r.expires_at),
+        viewedByMe: viewerId === authorId ? true : Boolean(viewedRow),
+        viewsCount: Number(viewsRow.cnt ?? 0),
+        author,
+      };
+
+      const existing = groups.get(authorId);
+      if (existing) {
+        existing.stories.push(story);
+        existing.hasUnviewed = existing.hasUnviewed || !story.viewedByMe;
+        existing.latestAt = Math.max(existing.latestAt, story.createdAt);
+      } else {
+        groups.set(authorId, {
+          author,
+          stories: [story],
+          hasUnviewed: !story.viewedByMe,
+          latestAt: story.createdAt,
+        });
+      }
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (viewerId && a.author.id === viewerId) return -1;
+      if (viewerId && b.author.id === viewerId) return 1;
+      if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
+      return b.latestAt - a.latestAt;
+    });
+  }
+
+  createStory(
+    authorId: string,
+    input: {
+      kind: VoxStoryKind;
+      mediaPath?: string | null;
+      caption?: string;
+      bgGradient?: string;
+      durationSec?: number | null;
+    }
+  ): VoxStory {
+    const author = this.getUserById(authorId, authorId);
+    if (!author) throw new Error('Utilisateur introuvable.');
+    const kind: VoxStoryKind =
+      input.kind === 'image' || input.kind === 'audio' ? input.kind : 'text';
+    const caption = (input.caption ?? '').trim().slice(0, 280);
+    if (kind === 'text' && !caption) {
+      throw new Error('Ajoutez un message pour publier votre story.');
+    }
+    if ((kind === 'image' || kind === 'audio') && !input.mediaPath) {
+      throw new Error('Média manquant pour cette story.');
+    }
+
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const expiresAt = now + 24 * 60 * 60 * 1000;
+    const bgGradient =
+      (input.bgGradient ?? '').trim() ||
+      'linear-gradient(145deg, #121628 0%, #4B3BFF 58%, #1CE2FF 100%)';
+    const durationSec = typeof input.durationSec === 'number' ? input.durationSec : null;
+
+    this.db
+      .prepare(
+        `INSERT INTO vox_stories (id, author_id, kind, media_path, caption, bg_gradient, duration_sec, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, authorId, kind, input.mediaPath ?? null, caption, bgGradient, durationSec, now, expiresAt);
+
+    return {
+      id,
+      authorId,
+      kind,
+      mediaPath: input.mediaPath ?? null,
+      caption,
+      bgGradient,
+      durationSec,
+      createdAt: now,
+      expiresAt,
+      viewedByMe: true,
+      viewsCount: 0,
+      author,
+    };
+  }
+
+  markStoryViewed(storyId: string, viewerId: string): void {
+    const now = Date.now();
+    this.db
+      .prepare('INSERT OR IGNORE INTO vox_story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)')
+      .run(storyId, viewerId, now);
+  }
+
+  deleteStory(storyId: string, requesterId: string): void {
+    const row = this.db
+      .prepare('SELECT author_id FROM vox_stories WHERE id = ?')
+      .get(storyId) as { author_id: string } | undefined;
+    if (!row) return;
+    const requester = this.getUserById(requesterId, requesterId);
+    if (row.author_id !== requesterId && requester?.role !== 'admin') {
+      throw new Error('Action non autorisée.');
+    }
+    this.db.prepare('DELETE FROM vox_stories WHERE id = ?').run(storyId);
   }
 }

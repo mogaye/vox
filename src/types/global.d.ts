@@ -28,6 +28,9 @@ import type {
   VoxPostMedia,
   VoxPostStatus,
   VoxReport,
+  VoxStory,
+  VoxStoryGroup,
+  VoxStoryKind,
   VoxUser,
   VoxVisibility,
 } from './vox';
@@ -233,6 +236,20 @@ export interface AetherAPI {
     action: 'remove_target' | 'dismiss',
     note?: string
   ) => Promise<void>;
+
+  voxListStories?: (token: string | null) => Promise<VoxStoryGroup[]>;
+  voxCreateStory?: (
+    token: string,
+    input: {
+      kind: VoxStoryKind;
+      mediaPath?: string | null;
+      caption?: string;
+      bgGradient?: string;
+      durationSec?: number | null;
+    }
+  ) => Promise<VoxStory>;
+  voxMarkStoryViewed?: (token: string, storyId: string) => Promise<void>;
+  voxDeleteStory?: (token: string, storyId: string) => Promise<void>;
 }
 
 declare global {

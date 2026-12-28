@@ -14,6 +14,7 @@ import {
 import type { AppPage } from '../types/audio';
 import type { VoxUser } from '../types/vox';
 import { VoxAvatar } from './VoxGraphics';
+import { ResonoMonogram } from './ResonoLogo';
 
 interface MobileHeaderProps {
   activePage: AppPage;
@@ -79,27 +80,17 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
     const firstName = currentUser?.displayName?.trim().split(/\s+/)[0] ?? null;
 
     return (
-      <header className="vox-m-header vox-m-header-feed" aria-label="En-tête mobile VOX">
+      <header className="vox-m-header vox-m-header-feed" aria-label="En-tête mobile RESONO">
         <div className="vox-m-header-top">
           <div className="vox-m-brand-block">
             <button
               type="button"
               className="vox-m-wordmark-btn"
               onClick={() => onNavigate('vox_feed')}
-              aria-label="Accueil VOX"
+              aria-label="Accueil RESONO"
             >
-              <span className="vox-m-logo-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
-                  <path
-                    d="M4 12c2.2 0 2.2-6 4.4-6s2.2 12 4.4 12 2.2-9 4.4-9 2.2 3 2.8 3"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              <span className="vox-m-wordmark">VOX</span>
+              <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
+              <span className="vox-m-wordmark resono-wordmark-text">RESONO</span>
             </button>
             <span className="vox-m-greeting">
               {firstName ? (
@@ -171,7 +162,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             <input
               type="search"
               className="vox-m-search-input"
-              placeholder="Rechercher sur VOX…"
+              placeholder="Rechercher sur RESONO…"
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}
             />
@@ -200,7 +191,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
     );
   }
 
-  const title = PAGE_TITLES[activePage] ?? 'VOX';
+  const title = PAGE_TITLES[activePage] ?? 'RESONO';
 
   return (
     <header className="vox-m-header vox-m-header-inner" aria-label="Navigation mobile">
@@ -221,17 +212,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             onClick={() => onNavigate('vox_feed')}
             aria-label="Accueil"
           >
-            <span className="vox-m-logo-mark vox-m-logo-sm" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none">
-                <path
-                  d="M4 12c2.2 0 2.2-6 4.4-6s2.2 12 4.4 12 2.2-9 4.4-9 2.2 3 2.8 3"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
+            <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
           </button>
         )}
       </div>

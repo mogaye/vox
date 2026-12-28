@@ -331,6 +331,16 @@ const webFallbackAPI: AetherAPI = {
       token
     );
   },
+
+  voxListStories: async (token) => httpJson('/api/stories', {}, token),
+  voxCreateStory: async (token, input) =>
+    httpJson('/api/stories', { method: 'POST', body: JSON.stringify(input) }, token),
+  voxMarkStoryViewed: async (token, storyId) => {
+    await httpJson(`/api/stories/${encodeURIComponent(storyId)}/view`, { method: 'POST' }, token);
+  },
+  voxDeleteStory: async (token, storyId) => {
+    await httpJson(`/api/stories/${encodeURIComponent(storyId)}`, { method: 'DELETE' }, token);
+  },
 };
 
 export function getVoxClient(): AetherAPI {
