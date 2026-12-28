@@ -10,6 +10,7 @@
     "build": "npm run build:electron && npm run build:web",
     "start": "npm run build && electron .",
     "web": "npm run build && node dist-electron/electron/webEntry.js",
+    "seed:demo": "node scripts/seed_demo.mjs",
     "test": "vitest run",
     "e2e": "node tests/e2e_electron.mjs"
   },

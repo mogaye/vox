@@ -15,8 +15,9 @@ Plateforme sociale multimédia internationale (texte, photos, posters/affiches e
 
 ```bash
 npm install
-npm start       # Lance l'application bureau VOX (et démarre le serveur Web sur http://127.0.0.1:4310)
-npm run web     # Lance uniquement la version Web responsive
-npm test        # Exécute les tests unitaires et d'intégration (Vitest)
-npm run e2e     # Exécute les tests E2E Electron
+npm start           # Lance l'application bureau VOX (et démarre le serveur Web sur http://127.0.0.1:4310)
+npm run web         # Lance uniquement la version Web responsive
+npm run seed:demo   # Optionnel : génère 10 comptes et publications de test dans le dossier de données local
+npm test            # Exécute les tests unitaires et d'intégration (Vitest)
+npm run e2e         # Exécute les tests E2E Electron
 ```
