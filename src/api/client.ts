@@ -1,6 +1,20 @@
 import type { AetherAPI } from '../types/global';
 import type { FilterState, SortState } from '../types/audio';
 import type { VoxPost, VoxUser } from '../types/vox';
+import {
+  clearAndroidPlayHistory,
+  getAndroidFolders,
+  getAndroidPlayHistory,
+  getAndroidStorageStats,
+  getAndroidTracks,
+  isAndroidNativeAudioAvailable,
+  queryAndroidTracks,
+  recordAndroidPlayStart,
+  scanAndroidMediaStore,
+  toggleAndroidFavorite,
+  toggleAndroidListenLater,
+  updateAndroidPlaybackProgress,
+} from '../native/androidAudioBridge';
 
 const TOKEN_STORAGE_KEY = 'vox_session_token';
 
@@ -40,25 +54,28 @@ async function httpJson<T>(url: string, options: RequestInit = {}, token?: strin
 
 const webFallbackAPI: AetherAPI = {
   pickFolders: async () => [],
-  listFolders: async () => [],
+  listFolders: async () => (isAndroidNativeAudioAvailable() ? getAndroidFolders() : []),
   addFolders: async () => ({ added: [], errors: ['La sélection de dossiers système locaux requiert l’application bureau VOX Desktop.'] }),
   removeFolder: async () => {},
   setFolderEnabled: async () => {},
-  startScan: async () => ({
-    status: 'idle',
-    detectedCount: 0,
-    analyzedCount: 0,
-    classifiedCount: 0,
-    newCount: 0,
-    updatedCount: 0,
-    duplicateCount: 0,
-    missingCount: 0,
-    errorCount: 0,
-    currentFile: null,
-    errors: [],
-    startedAt: null,
-    finishedAt: null,
-  }),
+  startScan: async () =>
+    isAndroidNativeAudioAvailable()
+      ? scanAndroidMediaStore(true)
+      : {
+          status: 'idle',
+          detectedCount: 0,
+          analyzedCount: 0,
+          classifiedCount: 0,
+          newCount: 0,
+          updatedCount: 0,
+          duplicateCount: 0,
+          missingCount: 0,
+          errorCount: 0,
+          currentFile: null,
+          errors: [],
+          startedAt: null,
+          finishedAt: null,
+        },
   pauseScan: async () => {},
   cancelScan: async () => {},
   getScanProgress: async () => ({
@@ -79,16 +96,28 @@ const webFallbackAPI: AetherAPI = {
   hasPendingScan: async () => false,
   onScanProgress: () => () => {},
 
-  getAllTracks: async () => httpJson('/api/library/tracks'),
+  getAllTracks: async () =>
+    isAndroidNativeAudioAvailable() ? getAndroidTracks() : httpJson('/api/library/tracks'),
   queryLibrary: async (filters: FilterState, sort: SortState) =>
-    httpJson('/api/library/query', { method: 'POST', body: JSON.stringify({ filters, sort }) }),
+    isAndroidNativeAudioAvailable()
+      ? queryAndroidTracks(filters, sort)
+      : httpJson('/api/library/query', { method: 'POST', body: JSON.stringify({ filters, sort }) }),
   updateClassification: async () => null,
-  toggleFavorite: async () => false,
-  toggleListenLater: async () => false,
-  recordPlayStart: async () => {},
-  updatePlaybackProgress: async () => {},
-  getPlayHistory: async () => [],
-  clearPlayHistory: async () => {},
+  toggleFavorite: async (trackId) =>
+    isAndroidNativeAudioAvailable() ? toggleAndroidFavorite(trackId) : false,
+  toggleListenLater: async (trackId) =>
+    isAndroidNativeAudioAvailable() ? toggleAndroidListenLater(trackId) : false,
+  recordPlayStart: async (trackId) => {
+    if (isAndroidNativeAudioAvailable()) recordAndroidPlayStart(trackId);
+  },
+  updatePlaybackProgress: async (trackId, positionSec) => {
+    if (isAndroidNativeAudioAvailable()) updateAndroidPlaybackProgress(trackId, positionSec);
+  },
+  getPlayHistory: async (limit) =>
+    isAndroidNativeAudioAvailable() ? getAndroidPlayHistory(limit) : [],
+  clearPlayHistory: async () => {
+    if (isAndroidNativeAudioAvailable()) clearAndroidPlayHistory();
+  },
   removeTrackFromLibrary: async () => {},
   revealInFolder: async () => ({ ok: false, error: 'Disponible uniquement sur l’application bureau.' }),
   renameTrack: async () => ({ ok: false, error: 'Disponible uniquement sur l’application bureau.' }),
@@ -121,18 +150,21 @@ const webFallbackAPI: AetherAPI = {
 
   getSettings: async () => httpJson('/api/settings'),
   updateSettings: async (partial) => httpJson('/api/settings', { method: 'PATCH', body: JSON.stringify(partial) }),
-  getStorageStats: async () => ({
-    totalFiles: 0,
-    missingFiles: 0,
-    totalSizeBytes: 0,
-    totalDurationSec: 0,
-    cacheSizeBytes: 0,
-    whisperModelSizeBytes: 0,
-    duplicateGroupCount: 0,
-    duplicateWastedBytes: 0,
-    formatBreakdown: [],
-    categoryBreakdown: [],
-  }),
+  getStorageStats: async () =>
+    isAndroidNativeAudioAvailable()
+      ? getAndroidStorageStats()
+      : {
+          totalFiles: 0,
+          missingFiles: 0,
+          totalSizeBytes: 0,
+          totalDurationSec: 0,
+          cacheSizeBytes: 0,
+          whisperModelSizeBytes: 0,
+          duplicateGroupCount: 0,
+          duplicateWastedBytes: 0,
+          formatBreakdown: [],
+          categoryBreakdown: [],
+        },
   clearTranscodeCache: async () => {},
 
   // VOX Social REST

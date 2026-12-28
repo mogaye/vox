@@ -3,6 +3,7 @@ import {
   Activity,
   Clock,
   FolderOpen,
+  FolderPlus,
   HardDrive,
   Heart,
   History,
@@ -11,11 +12,11 @@ import {
   ListMusic,
   Mic,
   Music2,
-  Upload,
   X,
 } from 'lucide-react';
 import type { AppPage, ScanProgress } from '../types/audio';
 import { isElectronRuntime } from '../utils/format';
+import { isAndroidNativeAudioAvailable } from '../native/androidAudioBridge';
 
 interface MobileAudioFabProps {
   activePage: AppPage;
@@ -29,7 +30,8 @@ interface MobileAudioFabProps {
   onNavigate: (page: AppPage) => void;
   onTriggerScan: () => void;
   onResumeScan: () => void;
-  onImportBrowserAudio?: (files: FileList) => void;
+  onPickFolder?: () => void;
+  onPickFiles?: () => void;
 }
 
 interface FabPos {
@@ -113,13 +115,13 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
   onNavigate,
   onTriggerScan,
   onResumeScan,
-  onImportBrowserAudio,
+  onPickFolder,
+  onPickFiles,
 }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<FabPos>(() => loadSavedPos());
   const [dragging, setDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const isWeb = !isElectronRuntime();
+  const canScan = isElectronRuntime() || isAndroidNativeAudioAvailable();
 
   const dragRef = useRef<{
     pointerId: number;
@@ -297,34 +299,35 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
             </div>
 
             <div className="vox-m-audio-sheet-footer" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 7 }}>
-              {isWeb && onImportBrowserAudio && (
-                <>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="audio/*"
-                    multiple
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      if (e.target.files && e.target.files.length > 0) {
-                        onImportBrowserAudio(e.target.files);
-                        e.target.value = '';
+              {!canScan && (onPickFolder || onPickFiles) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {onPickFolder && (
+                    <button
+                      type="button"
+                      className="vox-m-cta-primary vox-m-cta-sm"
+                      style={{ flex: 1, height: 32, fontSize: 11.5 }}
+                      onClick={() => {
+                        onPickFolder();
                         setOpen(false);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="vox-m-cta-primary vox-m-cta-sm"
-                    style={{ width: '100%', height: 34 }}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={13} /> Ajouter des audios du téléphone
-                  </button>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.35, textAlign: 'center' }}>
-                    Sur navigateur mobile, le téléphone exige de choisir vos fichiers audio manuellement.
-                  </div>
-                </>
+                      }}
+                    >
+                      <FolderPlus size={13} /> Importer un dossier
+                    </button>
+                  )}
+                  {onPickFiles && (
+                    <button
+                      type="button"
+                      className="vox-m-cta-secondary vox-m-cta-sm"
+                      style={{ height: 32, fontSize: 11.5, padding: '0 11px' }}
+                      onClick={() => {
+                        onPickFiles();
+                        setOpen(false);
+                      }}
+                    >
+                      Fichiers
+                    </button>
+                  )}
+                </div>
               )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <div className="vox-m-audio-sheet-status">
@@ -337,7 +340,7 @@ export const MobileAudioFab: React.FC<MobileAudioFabProps> = ({
                         : `${totalTracks} fichier${totalTracks > 1 ? 's' : ''} local${totalTracks > 1 ? 'ux' : ''}`}
                   </span>
                 </div>
-                {!isWeb &&
+                {canScan &&
                   (scanProgress.status === 'paused' || hasPendingScan ? (
                     <button
                       type="button"

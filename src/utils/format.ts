@@ -1,4 +1,5 @@
 import type { AudioCategory, AudioTrack } from '../types/audio';
+import { getNativeTrackStreamUrl } from '../native/androidAudioBridge';
 
 export const isElectronRuntime = (): boolean =>
   typeof window !== 'undefined' && Boolean(window.aetherAPI);
@@ -70,19 +71,21 @@ export function getArtworkUrl(artworkPath: string | null): string | null {
   return `/media/artwork/${encodeURIComponent(name)}`;
 }
 
-const localBlobUrls = new Map<string, string>();
+const browserBlobUrls = new Map<string, string>();
 
-export function registerLocalBlobUrl(trackId: string, blobUrl: string): void {
-  const prev = localBlobUrls.get(trackId);
+export function registerBrowserBlobUrl(trackId: string, blobUrl: string): void {
+  const prev = browserBlobUrls.get(trackId);
   if (prev && prev !== blobUrl) {
     URL.revokeObjectURL(prev);
   }
-  localBlobUrls.set(trackId, blobUrl);
+  browserBlobUrls.set(trackId, blobUrl);
 }
 
 export function getTrackStreamUrl(trackId: string): string {
-  const blobUrl = localBlobUrls.get(trackId);
+  const blobUrl = browserBlobUrls.get(trackId);
   if (blobUrl) return blobUrl;
+  const nativeUrl = getNativeTrackStreamUrl(trackId);
+  if (nativeUrl) return nativeUrl;
   if (isElectronRuntime()) {
     return `aether-media://track/${encodeURIComponent(trackId)}`;
   }

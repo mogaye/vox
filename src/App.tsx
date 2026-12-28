@@ -84,7 +84,8 @@ import { FoldersPage } from './pages/FoldersPage';
 import { FavoritesPage, HistoryPage, RecentPage } from './pages/CollectionPages';
 import { TranscriptionsPage } from './pages/TranscriptionsPage';
 import { SettingsPage, StoragePage } from './pages/StorageAndSettingsPages';
-import { getDisplayTitle, registerLocalBlobUrl } from './utils/format';
+import { getDisplayTitle, isElectronRuntime, registerBrowserBlobUrl } from './utils/format';
+import { isAndroidNativeAudioAvailable } from './native/androidAudioBridge';
 import {
   parseRouteFromLocation,
   runWithViewTransition,
@@ -247,7 +248,10 @@ export const App: React.FC = () => {
   const [transcriptionMsg, setTranscriptionMsg] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const browserFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const browserFilesInputRef = useRef<HTMLInputElement | null>(null);
   const browserTracksRef = useRef<AudioTrack[]>([]);
+  const browserFoldersRef = useRef<AuthorizedFolder[]>([]);
   const resumeLocalAfterSocialRef = useRef(false);
   const resumeLocalFnRef = useRef<() => Promise<boolean>>(async () => false);
 
@@ -388,12 +392,13 @@ export const App: React.FC = () => {
       client.listPlaylists(),
       client.hasPendingScan(),
     ]);
-    const merged = [...browserTracksRef.current, ...tr];
-    setFolders(f);
-    setAllTracks(merged);
+    const mergedFolders = [...browserFoldersRef.current, ...f];
+    const mergedTracks = [...browserTracksRef.current, ...tr];
+    setFolders(mergedFolders);
+    setAllTracks(mergedTracks);
     setPlaylists(pls);
     setHasPendingScan(pending);
-    setInspectedTrack((curr) => (curr ? merged.find((x) => x.id === curr.id) ?? curr : merged[0] ?? null));
+    setInspectedTrack((curr) => (curr ? mergedTracks.find((x) => x.id === curr.id) ?? curr : mergedTracks[0] ?? null));
   }, [client]);
 
   const refreshSocial = useCallback(
@@ -530,14 +535,16 @@ export const App: React.FC = () => {
     client.queryLibrary(filters, sort).then((res) => {
       if (cancelled) return;
       const q = filters.searchQuery.trim().toLowerCase();
-      const matchingBrowser = q
-        ? browserTracksRef.current.filter(
-            (t) =>
-              t.fileName.toLowerCase().includes(q) ||
-              (t.tagTitle ?? '').toLowerCase().includes(q) ||
-              (t.tagArtist ?? '').toLowerCase().includes(q)
-          )
-        : browserTracksRef.current;
+      const matchingBrowser = browserTracksRef.current.filter((t) => {
+        if (filters.categories.length > 0 && !filters.categories.includes(t.category)) return false;
+        if (filters.onlyFavorites && !t.isFavorite) return false;
+        if (filters.folderPaths.length > 0 && !filters.folderPaths.includes(t.folderPath)) return false;
+        if (q) {
+          const hay = `${t.tagTitle ?? ''} ${t.tagArtist ?? ''} ${t.fileName} ${t.folderPath}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
       setFilteredTracks([...matchingBrowser, ...res.tracks]);
       setSnippetMatches(res.matchedTranscriptSnippets);
       setInterpretedSummary(res.interpretedFiltersSummary);
@@ -615,7 +622,129 @@ export const App: React.FC = () => {
     await refreshLibrary();
   };
 
+  const handleImportBrowserFiles = useCallback(
+    (files: FileList) => {
+      const now = Date.now();
+      const added: AudioTrack[] = [];
+      const seenFolders = new Map<string, AuthorizedFolder>(
+        browserFoldersRef.current.map((f) => [f.path, { ...f }])
+      );
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const isAudio =
+          file.type.startsWith('audio/') ||
+          /\.(mp3|m4a|wav|ogg|flac|aac|opus|webm|wma)$/i.test(file.name);
+        if (!isAudio) continue;
+
+        const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+        const relParts = relPath.split('/').filter(Boolean);
+        const folderPath = relParts.length > 1 ? relParts.slice(0, -1).join('/') : 'Téléphone';
+        const folderName = relParts.length > 1 ? relParts[relParts.length - 2] : 'Téléphone';
+
+        const id = `browser-${now}-${i}-${Math.random().toString(36).slice(2, 7)}`;
+        const blobUrl = URL.createObjectURL(file);
+        registerBrowserBlobUrl(id, blobUrl);
+
+        const dotIdx = file.name.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '.mp3';
+        const baseName = dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name;
+
+        const existingFolder = seenFolders.get(folderPath);
+        if (existingFolder) {
+          existingFolder.trackCount = (existingFolder.trackCount ?? 0) + 1;
+          existingFolder.lastScanAt = now;
+        } else {
+          seenFolders.set(folderPath, {
+            id: folderPath,
+            path: folderPath,
+            name: folderName,
+            addedAt: now,
+            lastScanAt: now,
+            enabled: true,
+            existsOnDisk: true,
+            trackCount: 1,
+          });
+        }
+
+        added.push({
+          id,
+          path: relPath || file.name,
+          fileName: file.name,
+          folderPath,
+          authorizedRootId: folderPath,
+          extension: ext,
+          format: ext.replace('.', '').toUpperCase() || 'AUDIO',
+          sizeBytes: file.size,
+          durationSec: null,
+          bitrate: null,
+          sampleRate: null,
+          channels: null,
+          codec: file.type || null,
+          contentHash: null,
+          createdAtFs: file.lastModified || now,
+          modifiedAtFs: file.lastModified || now,
+          addedAt: now,
+          lastPlayedAt: null,
+          playCount: 0,
+          resumePositionSec: 0,
+          playState: 'unplayed',
+          isFavorite: false,
+          listenLater: false,
+          isMissing: false,
+          tagTitle: baseName,
+          tagArtist: folderName,
+          tagAlbum: null,
+          tagGenre: null,
+          tagYear: null,
+          tagComment: null,
+          artworkPath: null,
+          hasMetadata: false,
+          detectedLanguage: null,
+          category: 'music',
+          subcategory: 'other_music',
+          classificationConfidence: 1,
+          classificationSource: 'manual',
+          classificationReason: 'Importé depuis un dossier local',
+          acousticProfile: null,
+          transcriptStatus: 'none',
+          transcriptLanguage: null,
+          transcriptError: null,
+          transcriptPreview: null,
+        });
+      }
+
+      if (added.length === 0) {
+        showToast('Aucun fichier audio trouvé dans la sélection.');
+        return;
+      }
+
+      const nextFolders = Array.from(seenFolders.values()).sort((a, b) => a.name.localeCompare(b.name));
+      browserFoldersRef.current = nextFolders;
+      browserTracksRef.current = [...added, ...browserTracksRef.current];
+
+      setFolders((prev) => {
+        const nonBrowser = prev.filter((f) => !seenFolders.has(f.path));
+        return [...nextFolders, ...nonBrowser];
+      });
+      setAllTracks((prev) => [...added, ...prev]);
+      setFilteredTracks((prev) => [...added, ...prev]);
+      setInspectedTrack(added[0]);
+
+      const folderCount = new Set(added.map((t) => t.folderPath)).size;
+      showToast(
+        `${added.length} audio${added.length > 1 ? 's' : ''} importé${added.length > 1 ? 's' : ''} (${folderCount} dossier${folderCount > 1 ? 's' : ''}).`
+      );
+      navigateTo('folders');
+    },
+    [navigateTo, showToast]
+  );
+
   const handlePickAndAddFolders = async () => {
+    if (!isElectronRuntime() && !isAndroidNativeAudioAvailable()) {
+      browserFolderInputRef.current?.click();
+      return;
+    }
     const picked = await client.pickFolders();
     if (picked.length > 0) {
       await handleAddFolders(picked);
@@ -692,81 +821,6 @@ export const App: React.FC = () => {
     });
     if (miniPlayerMode === 'hidden') changeMiniPlayerMode('compact');
   };
-
-  const handleImportBrowserAudio = useCallback(
-    (files: FileList) => {
-      const now = Date.now();
-      const added: AudioTrack[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|flac|aac|opus|webm)$/i.test(file.name)) {
-          continue;
-        }
-        const id = `browser-${now}-${i}-${Math.random().toString(36).slice(2, 7)}`;
-        const blobUrl = URL.createObjectURL(file);
-        registerLocalBlobUrl(id, blobUrl);
-        const dotIdx = file.name.lastIndexOf('.');
-        const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '.mp3';
-        const baseName = dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name;
-        added.push({
-          id,
-          path: file.name,
-          fileName: file.name,
-          folderPath: 'Téléphone',
-          authorizedRootId: 'browser',
-          extension: ext,
-          format: ext.replace('.', '').toUpperCase() || 'AUDIO',
-          sizeBytes: file.size,
-          durationSec: null,
-          bitrate: null,
-          sampleRate: null,
-          channels: null,
-          codec: null,
-          contentHash: null,
-          createdAtFs: file.lastModified || now,
-          modifiedAtFs: file.lastModified || now,
-          addedAt: now,
-          lastPlayedAt: null,
-          playCount: 0,
-          resumePositionSec: 0,
-          playState: 'unplayed',
-          isFavorite: false,
-          listenLater: false,
-          isMissing: false,
-          tagTitle: baseName,
-          tagArtist: 'Appareil local',
-          tagAlbum: null,
-          tagGenre: null,
-          tagYear: null,
-          tagComment: null,
-          artworkPath: null,
-          hasMetadata: false,
-          detectedLanguage: null,
-          category: 'music',
-          subcategory: 'other_music',
-          classificationConfidence: 1,
-          classificationSource: 'manual',
-          classificationReason: 'Importé depuis l’appareil',
-          acousticProfile: null,
-          transcriptStatus: 'none',
-          transcriptLanguage: null,
-          transcriptError: null,
-          transcriptPreview: null,
-        });
-      }
-      if (added.length === 0) {
-        showToast('Aucun fichier audio compatible sélectionné.');
-        return;
-      }
-      browserTracksRef.current = [...added, ...browserTracksRef.current];
-      setAllTracks((prev) => [...added, ...prev]);
-      setFilteredTracks((prev) => [...added, ...prev]);
-      setInspectedTrack(added[0]);
-      showToast(`${added.length} audio${added.length > 1 ? 's' : ''} ajouté${added.length > 1 ? 's' : ''} à la bibliothèque.`);
-      navigateTo('all');
-    },
-    [navigateTo, showToast]
-  );
 
   const handleOpenComposer = (kind: VoxPostKind = 'text', draft?: VoxPost | null) => {
     if (!currentUser || !token) {
@@ -1757,7 +1811,8 @@ export const App: React.FC = () => {
                 onNavigate={navigateTo}
                 onTriggerScan={() => client.startScan().then(refreshLibrary)}
                 onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
-                onImportBrowserAudio={handleImportBrowserAudio}
+                onPickFolder={() => browserFolderInputRef.current?.click()}
+                onPickFiles={() => browserFilesInputRef.current?.click()}
               />
               <MobileBottomNav
                 activePage={activePage}
@@ -2044,6 +2099,39 @@ export const App: React.FC = () => {
           {toast}
         </div>
       )}
+      {/* Sélecteurs cachés pour importer des dossiers / audios sur navigateur mobile & web */}
+      <input
+        ref={(el) => {
+          browserFolderInputRef.current = el;
+          if (el) {
+            el.setAttribute('webkitdirectory', '');
+            el.setAttribute('directory', '');
+          }
+        }}
+        type="file"
+        multiple
+        accept="audio/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleImportBrowserFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
+      <input
+        ref={browserFilesInputRef}
+        type="file"
+        multiple
+        accept="audio/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleImportBrowserFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
     </>
   );
 };
