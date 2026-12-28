@@ -1,0 +1,16 @@
+{
+  "name": "VOX — Your Voice. Your World.",
+  "short_name": "VOX",
+  "description": "Réseau social multimédia international avec lecture audio locale intégrée.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05050A",
+  "theme_color": "#852BFF",
+  "icons": [
+    {
+      "src": "/vox-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

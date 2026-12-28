@@ -1,0 +1,36 @@
+{
+  "name": "aether-audio",
+  "version": "1.0.0",
+  "description": "Lecteur audio intelligent local pour PC Windows/macOS/Linux",
+  "type": "module",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "build:electron": "tsc -p tsconfig.main.json",
+    "build:web": "vite build",
+    "build": "npm run build:electron && npm run build:web",
+    "start": "npm run build && electron .",
+    "web": "npm run build && node dist-electron/electron/webEntry.js",
+    "test": "vitest run",
+    "e2e": "node tests/e2e_electron.mjs"
+  },
+  "keywords": ["audio", "player", "electron", "transcription", "whisper"],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "electron": "^45.8.2",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.3",
+    "vitest": "^4.1.1"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "lucide-react": "^1.96.0",
+    "music-metadata": "^13.9.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  }
+}

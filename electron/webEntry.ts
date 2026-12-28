@@ -1,0 +1,35 @@
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LibraryDatabase } from './services/database.js';
+import { VoxSocialService } from './services/voxSocial.js';
+import { VoxWebServer } from './services/voxWebServer.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function getDefaultUserDataDir(): string {
+  if (process.platform === 'win32') {
+    return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'aether-audio');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'aether-audio');
+  }
+  return path.join(os.homedir(), '.config', 'aether-audio');
+}
+
+const userDataDir = process.env.VOX_DATA_DIR || getDefaultUserDataDir();
+const dbPath = path.join(userDataDir, 'aether-library.sqlite');
+const artworkCacheDir = path.join(userDataDir, 'artwork-cache');
+const transcodeCacheDir = path.join(userDataDir, 'transcode-cache');
+const voxMediaDir = path.join(userDataDir, 'vox-media');
+const distDir = path.resolve(__dirname, '..', '..', 'dist');
+
+const db = new LibraryDatabase(dbPath);
+const vox = new VoxSocialService(db.getConnection(), voxMediaDir);
+const srv = new VoxWebServer(db, vox, distDir, voxMediaDir, artworkCacheDir, transcodeCacheDir);
+
+const port = Number(process.env.PORT || 4310);
+srv.start(port).then((bound) => {
+  console.log(`VOX Web Server actif sur http://127.0.0.1:${bound}`);
+});

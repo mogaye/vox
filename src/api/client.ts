@@ -1,0 +1,298 @@
+import type { AetherAPI } from '../types/global';
+import type { FilterState, SortState } from '../types/audio';
+
+const TOKEN_STORAGE_KEY = 'vox_session_token';
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function httpJson<T>(url: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) ?? {}),
+  };
+  const activeToken = token ?? getStoredToken();
+  if (activeToken) {
+    headers.Authorization = `Bearer ${activeToken}`;
+  }
+  const resp = await fetch(url, { ...options, headers });
+  const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
+  if (!resp.ok) {
+    throw new Error(data?.error || `HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+const webFallbackAPI: AetherAPI = {
+  pickFolders: async () => [],
+  listFolders: async () => [],
+  addFolders: async () => ({ added: [], errors: ['La sélection de dossiers système locaux requiert l’application bureau VOX Desktop.'] }),
+  removeFolder: async () => {},
+  setFolderEnabled: async () => {},
+  startScan: async () => ({
+    status: 'idle',
+    detectedCount: 0,
+    analyzedCount: 0,
+    classifiedCount: 0,
+    newCount: 0,
+    updatedCount: 0,
+    duplicateCount: 0,
+    missingCount: 0,
+    errorCount: 0,
+    currentFile: null,
+    errors: [],
+    startedAt: null,
+    finishedAt: null,
+  }),
+  pauseScan: async () => {},
+  cancelScan: async () => {},
+  getScanProgress: async () => ({
+    status: 'idle',
+    detectedCount: 0,
+    analyzedCount: 0,
+    classifiedCount: 0,
+    newCount: 0,
+    updatedCount: 0,
+    duplicateCount: 0,
+    missingCount: 0,
+    errorCount: 0,
+    currentFile: null,
+    errors: [],
+    startedAt: null,
+    finishedAt: null,
+  }),
+  hasPendingScan: async () => false,
+  onScanProgress: () => () => {},
+
+  getAllTracks: async () => httpJson('/api/library/tracks'),
+  queryLibrary: async (filters: FilterState, sort: SortState) =>
+    httpJson('/api/library/query', { method: 'POST', body: JSON.stringify({ filters, sort }) }),
+  updateClassification: async () => null,
+  toggleFavorite: async () => false,
+  toggleListenLater: async () => false,
+  recordPlayStart: async () => {},
+  updatePlaybackProgress: async () => {},
+  getPlayHistory: async () => [],
+  clearPlayHistory: async () => {},
+  removeTrackFromLibrary: async () => {},
+  revealInFolder: async () => ({ ok: false, error: 'Disponible uniquement sur l’application bureau.' }),
+  renameTrack: async () => ({ ok: false, error: 'Disponible uniquement sur l’application bureau.' }),
+  getDuplicateGroups: async () => [],
+
+  listPlaylists: async () => httpJson('/api/library/playlists'),
+  getPlaylistTracks: async (id) => httpJson(`/api/library/playlists/${encodeURIComponent(id)}`),
+  createPlaylist: async () => '',
+  renamePlaylist: async () => {},
+  deletePlaylist: async () => {},
+  togglePlaylistFavorite: async () => false,
+  addTracksToPlaylist: async () => {},
+  removeTrackFromPlaylist: async () => {},
+  reorderPlaylistTracks: async () => {},
+
+  getTranscriptSegments: async () => [],
+  transcribeTrack: async () => ({ status: 'error', segments: [], language: null, message: 'Disponible sur VOX Desktop' }),
+  updateTranscriptSegment: async () => {},
+  exportTranscript: async () => ({ ok: false }),
+  getTranscriptionModelStatus: async () => ({
+    modelId: 'Xenova/whisper-tiny',
+    downloaded: false,
+    downloading: false,
+    progress: 0,
+    message: 'Disponible sur VOX Desktop',
+    localCacheDir: '',
+  }),
+  downloadTranscriptionModel: async () => ({ ok: false }),
+  onTranscriptionProgress: () => () => {},
+
+  getSettings: async () => httpJson('/api/settings'),
+  updateSettings: async (partial) => httpJson('/api/settings', { method: 'PATCH', body: JSON.stringify(partial) }),
+  getStorageStats: async () => ({
+    totalFiles: 0,
+    missingFiles: 0,
+    totalSizeBytes: 0,
+    totalDurationSec: 0,
+    cacheSizeBytes: 0,
+    whisperModelSizeBytes: 0,
+    duplicateGroupCount: 0,
+    duplicateWastedBytes: 0,
+    formatBreakdown: [],
+    categoryBreakdown: [],
+  }),
+  clearTranscodeCache: async () => {},
+
+  // VOX Social REST
+  voxWebInfo: async () => ({ port: Number(window.location.port) || 80, url: window.location.origin }),
+  voxOpenExternalUrl: async (url) => {
+    window.open(url, '_blank', 'noopener');
+  },
+  voxPickSocialMedia: async () => [],
+  voxUploadBase64: async (token, dataUrl, ext, subfolder) => {
+    const res = await httpJson<{ path: string }>(
+      '/api/media/upload',
+      { method: 'POST', body: JSON.stringify({ dataUrl, ext, subfolder }) },
+      token
+    );
+    return res.path;
+  },
+  voxImportFileToSocial: async () => {
+    throw new Error('Utilisez la sélection navigateur sur la version web.');
+  },
+
+  voxAuthStatus: async (token) => httpJson('/api/auth/status', {}, token),
+  voxRegister: async (input) => httpJson('/api/auth/register', { method: 'POST', body: JSON.stringify(input) }),
+  voxLogin: async (identifier, password) =>
+    httpJson('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) }),
+  voxLogout: async (token) => httpJson('/api/auth/logout', { method: 'POST' }, token),
+
+  voxListUsers: async (token, query = '') =>
+    httpJson(`/api/users?q=${encodeURIComponent(query)}`, {}, token),
+  voxGetUser: async (token, userId) => httpJson(`/api/users/${encodeURIComponent(userId)}`, {}, token),
+  voxUpdateProfile: async (token, patch) =>
+    httpJson('/api/users/me', { method: 'PATCH', body: JSON.stringify(patch) }, token),
+  voxToggleFollow: async (token, targetUserId) => {
+    const r = await httpJson<{ following: boolean }>(
+      `/api/users/${encodeURIComponent(targetUserId)}/follow`,
+      { method: 'POST' },
+      token
+    );
+    return r.following;
+  },
+
+  voxListFeed: async (token, params) => {
+    const qs = new URLSearchParams();
+    qs.set('tab', params.tab);
+    if (params.kind) qs.set('kind', params.kind);
+    if (params.category) qs.set('category', params.category);
+    if (params.language) qs.set('language', params.language);
+    if (params.authorId) qs.set('authorId', params.authorId);
+    if (params.query) qs.set('q', params.query);
+    if (params.status) qs.set('status', params.status);
+    return httpJson(`/api/posts?${qs.toString()}`, {}, token);
+  },
+  voxCreatePost: async (token, input) =>
+    httpJson('/api/posts', { method: 'POST', body: JSON.stringify(input) }, token),
+  voxDeletePost: async (token, postId) => {
+    await httpJson(`/api/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' }, token);
+  },
+  voxToggleLike: async (token, postId) => {
+    const r = await httpJson<{ liked: boolean }>(
+      `/api/posts/${encodeURIComponent(postId)}/like`,
+      { method: 'POST' },
+      token
+    );
+    return r.liked;
+  },
+  voxListComments: async (token, postId) =>
+    httpJson(`/api/posts/${encodeURIComponent(postId)}/comments`, {}, token),
+  voxAddComment: async (token, postId, body, parentId) =>
+    httpJson(
+      `/api/posts/${encodeURIComponent(postId)}/comments`,
+      { method: 'POST', body: JSON.stringify({ body, parentId }) },
+      token
+    ),
+  voxDeleteComment: async (token, commentId) => {
+    await httpJson(`/api/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }, token);
+  },
+  voxToggleCommentLike: async (token, commentId) => {
+    const r = await httpJson<{ liked: boolean }>(
+      `/api/comments/${encodeURIComponent(commentId)}/like`,
+      { method: 'POST' },
+      token
+    );
+    return r.liked;
+  },
+
+  voxListCollections: async (token) => httpJson('/api/collections', {}, token),
+  voxCreateCollection: async (token, name) =>
+    httpJson('/api/collections', { method: 'POST', body: JSON.stringify({ name }) }, token),
+  voxToggleSavePost: async (token, postId, collectionId) => {
+    const r = await httpJson<{ saved: boolean }>(
+      `/api/posts/${encodeURIComponent(postId)}/save`,
+      { method: 'POST', body: JSON.stringify({ collectionId }) },
+      token
+    );
+    return r.saved;
+  },
+  voxGetCollectionPosts: async (token, collectionId) =>
+    httpJson(
+      `/api/collections/posts${collectionId ? `?collectionId=${encodeURIComponent(collectionId)}` : ''}`,
+      {},
+      token
+    ),
+
+  voxListConversations: async (token, includeArchived = false) =>
+    httpJson(`/api/conversations?archived=${includeArchived ? '1' : '0'}`, {}, token),
+  voxGetOrCreateDirectConversation: async (token, otherUserId) =>
+    httpJson('/api/conversations/direct', { method: 'POST', body: JSON.stringify({ otherUserId }) }, token),
+  voxListMessages: async (token, conversationId) =>
+    httpJson(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, {}, token),
+  voxSendMessage: async (token, conversationId, input) =>
+    httpJson(
+      `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: 'POST', body: JSON.stringify(input) },
+      token
+    ),
+  voxToggleArchiveConversation: async (token, conversationId) => {
+    const r = await httpJson<{ archived: boolean }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/archive`,
+      { method: 'POST' },
+      token
+    );
+    return r.archived;
+  },
+  voxToggleBlockUser: async (token, targetUserId) => {
+    const r = await httpJson<{ blocked: boolean }>(
+      `/api/users/${encodeURIComponent(targetUserId)}/block`,
+      { method: 'POST' },
+      token
+    );
+    return r.blocked;
+  },
+
+  voxListNotifications: async (token) => httpJson('/api/notifications', {}, token),
+  voxMarkNotificationRead: async (token, notifId) => {
+    await httpJson('/api/notifications/read', { method: 'POST', body: JSON.stringify({ notifId }) }, token);
+  },
+
+  voxCreateReport: async (token, targetType, targetId, reason) =>
+    httpJson('/api/reports', { method: 'POST', body: JSON.stringify({ targetType, targetId, reason }) }, token),
+  voxAdminStats: async (token) => httpJson('/api/admin/stats', {}, token),
+  voxAdminUsers: async (token) => httpJson('/api/admin/users', {}, token),
+  voxAdminToggleSuspend: async (token, targetUserId) => {
+    const r = await httpJson<{ suspended: boolean }>(
+      `/api/admin/users/${encodeURIComponent(targetUserId)}/suspend`,
+      { method: 'POST' },
+      token
+    );
+    return r.suspended;
+  },
+  voxAdminReports: async (token) => httpJson('/api/admin/reports', {}, token),
+  voxAdminResolveReport: async (token, reportId, action, note = '') => {
+    await httpJson(
+      `/api/admin/reports/${encodeURIComponent(reportId)}/resolve`,
+      { method: 'POST', body: JSON.stringify({ action, note }) },
+      token
+    );
+  },
+};
+
+export function getVoxClient(): AetherAPI {
+  if (typeof window !== 'undefined' && window.aetherAPI) {
+    return window.aetherAPI;
+  }
+  return webFallbackAPI;
+}

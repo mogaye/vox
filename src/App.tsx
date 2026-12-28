@@ -1,0 +1,1597 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Disc3,
+  Feather,
+  Globe2,
+  Home,
+  LogIn,
+  LogOut,
+  MessageCircle,
+  Music2,
+  PanelRightClose,
+  PanelRightOpen,
+  Search,
+  Sparkles,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import type {
+  AppPage,
+  AppSettings,
+  AudioCategory,
+  AudioTrack,
+  AuthorizedFolder,
+  FilterState,
+  Playlist,
+  ScanProgress,
+  SortState,
+  TrackViewMode,
+  TranscriptSegment,
+} from './types/audio';
+import type {
+  VoxCollection,
+  VoxConversation,
+  VoxNotification,
+  VoxPost,
+  VoxPostKind,
+  VoxUser,
+} from './types/vox';
+import { CATEGORY_LABELS, DEFAULT_FILTERS, FLUID_PRESETS } from './types/audio';
+import { getStoredToken, getVoxClient, setStoredToken } from './api/client';
+import { useAudioPlayer } from './store/useAudioPlayer';
+import { useSocialAudioPlayer } from './store/useSocialAudioPlayer';
+import { FluidBackground } from './components/FluidBackground';
+import { Sidebar } from './components/Sidebar';
+import { RightPanel } from './components/RightPanel';
+import {
+  FloatingMiniPlayer,
+  buildActiveMiniMedia,
+  type FloatingPlayerMode,
+} from './components/FloatingMiniPlayer';
+import { ExpandedPlayer } from './components/ExpandedPlayer';
+import { LyricsTheaterView } from './components/LyricsTheaterView';
+import { OnboardingModal } from './components/OnboardingModal';
+import { ScanProgressBanner } from './components/ScanProgressBanner';
+import { AuthModal } from './components/AuthModal';
+import { VoxComposerModal } from './components/VoxComposerModal';
+import { VoxAvatar } from './components/VoxGraphics';
+import { VoxFeedPage } from './pages/VoxFeedPage';
+import { VoxDiscoverPage } from './pages/VoxDiscoverPage';
+import { VoxMessagesPage } from './pages/VoxMessagesPage';
+import { VoxNotificationsPage } from './pages/VoxNotificationsPage';
+import { VoxProfilePage } from './pages/VoxProfilePage';
+import { VoxAdminPage } from './pages/VoxAdminPage';
+import { HomePage } from './pages/HomePage';
+import { AllAudiosPage } from './pages/AllAudiosPage';
+import { PlaylistsPage } from './pages/PlaylistsPage';
+import { CategoriesPage } from './pages/CategoriesPage';
+import { FoldersPage } from './pages/FoldersPage';
+import { FavoritesPage, HistoryPage, RecentPage } from './pages/CollectionPages';
+import { TranscriptionsPage } from './pages/TranscriptionsPage';
+import { SettingsPage, StoragePage } from './pages/StorageAndSettingsPages';
+import { getDisplayTitle } from './utils/format';
+
+const QUICK_SEARCH_SUGGESTIONS = [
+  'Les conférences de plus d’une heure',
+  'Les audios en français',
+  'Les enregistrements ajoutés hier',
+  'Les fichiers que je n’ai jamais écoutés',
+];
+
+const LOCAL_AUDIO_PAGES: AppPage[] = [
+  'home',
+  'all',
+  'playlists',
+  'categories',
+  'favorites',
+  'recent',
+  'history',
+  'transcriptions',
+  'folders',
+  'storage',
+];
+
+const MINI_MODE_KEY = 'vox_floating_player_mode';
+
+function loadMiniPlayerMode(): FloatingPlayerMode {
+  try {
+    const v = localStorage.getItem(MINI_MODE_KEY);
+    if (v === 'compact' || v === 'expanded' || v === 'hidden') return v;
+  } catch {
+    // ignore
+  }
+  return 'expanded';
+}
+
+export const App: React.FC = () => {
+  const client = getVoxClient();
+
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>({
+    onboardingCompleted: true,
+    autoScanOnStart: true,
+    analyzeAcoustics: true,
+    whisperModel: 'Xenova/whisper-tiny',
+    defaultTranscriptionLanguage: 'auto',
+    externalTranscriptionEnabled: false,
+    externalApiProvider: 'none',
+    externalApiEndpoint: 'https://api.openai.com/v1/audio/transcriptions',
+    externalApiKey: '',
+    externalApiModel: 'whisper-1',
+    playbackVolume: 0.9,
+    playbackSpeed: 1,
+    shuffle: false,
+    repeatMode: 'off',
+    subtitleDisplayMode: 'below',
+    subtitlesEnabled: true,
+    fluidPresetId: 'ocean_waves',
+  });
+
+  // Navigation VOX prioritaire
+  const [activePage, setActivePage] = useState<AppPage>('vox_feed');
+  const [navHistory, setNavHistory] = useState<AppPage[]>(['vox_feed']);
+  const [navIndex, setNavIndex] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // État Social VOX (zéro compte par défaut)
+  const [token, setToken] = useState<string | null>(() => getStoredToken());
+  const [currentUser, setCurrentUser] = useState<VoxUser | null>(null);
+  const [usersCount, setUsersCount] = useState(0);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
+  const [composerState, setComposerState] = useState<{
+    open: boolean;
+    kind: VoxPostKind;
+    draft?: VoxPost | null;
+  }>({ open: false, kind: 'text', draft: null });
+
+  const [feedTab, setFeedTab] = useState<'for_you' | 'following' | 'trending' | 'world'>('for_you');
+  const [showDrafts, setShowDrafts] = useState(false);
+  const [posts, setPosts] = useState<VoxPost[]>([]);
+  const [drafts, setDrafts] = useState<VoxPost[]>([]);
+  const [collections, setCollections] = useState<VoxCollection[]>([]);
+  const [conversations, setConversations] = useState<VoxConversation[]>([]);
+  const [notifications, setNotifications] = useState<VoxNotification[]>([]);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  const [initialConvId, setInitialConvId] = useState<string | null>(null);
+  const [voxSearchInput, setVoxSearchInput] = useState('');
+  const [voxDiscoverQuery, setVoxDiscoverQuery] = useState('');
+
+  // Audio local (outil secondaire préservé)
+  const [activeCategoryParam, setActiveCategoryParam] = useState<AudioCategory | null>(null);
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
+  const [lyricsTheaterOpen, setLyricsTheaterOpen] = useState(false);
+  const [folders, setFolders] = useState<AuthorizedFolder[]>([]);
+  const [allTracks, setAllTracks] = useState<AudioTrack[]>([]);
+  const [filteredTracks, setFilteredTracks] = useState<AudioTrack[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [sort, setSort] = useState<SortState>({ field: 'addedAt', direction: 'desc' });
+  const [viewMode, setViewMode] = useState<TrackViewMode>('list');
+  const [interpretedSummary, setInterpretedSummary] = useState<string | null>(null);
+  const [snippetMatches, setSnippetMatches] = useState<Record<string, { startSec: number; text: string }>>({});
+  const [scanProgress, setScanProgress] = useState<ScanProgress>({
+    status: 'idle',
+    detectedCount: 0,
+    analyzedCount: 0,
+    classifiedCount: 0,
+    newCount: 0,
+    updatedCount: 0,
+    duplicateCount: 0,
+    missingCount: 0,
+    errorCount: 0,
+    currentFile: null,
+    errors: [],
+    startedAt: null,
+    finishedAt: null,
+  });
+  const [hasPendingScan, setHasPendingScan] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [inspectedTrack, setInspectedTrack] = useState<AudioTrack | null>(null);
+  const [inspectedSegments, setInspectedSegments] = useState<TranscriptSegment[]>([]);
+  const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
+  const [miniPlayerMode, setMiniPlayerMode] = useState<FloatingPlayerMode>(() => loadMiniPlayerMode());
+
+  const [renameTarget, setRenameTarget] = useState<AudioTrack | null>(null);
+  const [renameInput, setRenameInput] = useState('');
+  const [removeTarget, setRemoveTarget] = useState<AudioTrack | null>(null);
+  const [createFilterPlaylistModal, setCreateFilterPlaylistModal] = useState(false);
+  const [filterPlaylistName, setFilterPlaylistName] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+  const [transcribingTrackId, setTranscribingTrackId] = useState<string | null>(null);
+  const [transcriptionMsg, setTranscriptionMsg] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const changeMiniPlayerMode = useCallback((mode: FloatingPlayerMode) => {
+    setMiniPlayerMode(mode);
+    try {
+      localStorage.setItem(MINI_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3400);
+  }, []);
+
+  const navigateTo = useCallback(
+    (page: AppPage) => {
+      setLyricsTheaterOpen(false);
+      setActivePage(page);
+      if (page !== 'playlists') setActivePlaylistId(null);
+      setNavHistory((prev) => {
+        const sliced = prev.slice(0, navIndex + 1);
+        if (sliced[sliced.length - 1] === page) return sliced;
+        const next = [...sliced, page];
+        setNavIndex(next.length - 1);
+        return next;
+      });
+    },
+    [navIndex]
+  );
+
+  const goBack = () => {
+    if (lyricsTheaterOpen) {
+      setLyricsTheaterOpen(false);
+      return;
+    }
+    if (navIndex > 0) {
+      const nextIdx = navIndex - 1;
+      setNavIndex(nextIdx);
+      setActivePage(navHistory[nextIdx]);
+    }
+  };
+
+  const goForward = () => {
+    if (navIndex < navHistory.length - 1) {
+      const nextIdx = navIndex + 1;
+      setNavIndex(nextIdx);
+      setActivePage(navHistory[nextIdx]);
+    }
+  };
+
+  const refreshLibrary = useCallback(async () => {
+    const [f, tr, pls, pending] = await Promise.all([
+      client.listFolders(),
+      client.getAllTracks(false),
+      client.listPlaylists(),
+      client.hasPendingScan(),
+    ]);
+    setFolders(f);
+    setAllTracks(tr);
+    setPlaylists(pls);
+    setHasPendingScan(pending);
+    setInspectedTrack((curr) => (curr ? tr.find((x) => x.id === curr.id) ?? curr : tr[0] ?? null));
+  }, [client]);
+
+  const refreshSocial = useCallback(
+    async (overrideToken?: string | null, tabOverride?: 'for_you' | 'following' | 'trending' | 'world') => {
+      const activeToken = overrideToken !== undefined ? overrideToken : token;
+      const activeTab = tabOverride ?? feedTab;
+      const [authInfo, feedPosts] = await Promise.all([
+        client.voxAuthStatus(activeToken),
+        client.voxListFeed(activeToken, { tab: activeTab, status: 'published' }),
+      ]);
+      setUsersCount(authInfo.usersCount);
+      setCurrentUser(authInfo.user);
+      setPosts(feedPosts);
+
+      if (activeToken && authInfo.user) {
+        const [draftList, cols, convs, notifs] = await Promise.all([
+          client.voxListFeed(activeToken, {
+            tab: 'world',
+            authorId: authInfo.user.id,
+            status: 'draft',
+          }),
+          client.voxListCollections(activeToken),
+          client.voxListConversations(activeToken, false),
+          client.voxListNotifications(activeToken),
+        ]);
+        setDrafts(draftList);
+        setCollections(cols);
+        setConversations(convs);
+        setNotifications(notifs);
+      } else {
+        if (activeToken && !authInfo.user) {
+          setStoredToken(null);
+          setToken(null);
+        }
+        setDrafts([]);
+        setCollections([]);
+        setConversations([]);
+        setNotifications([]);
+      }
+    },
+    [client, feedTab, token]
+  );
+
+  const player = useAudioPlayer({
+    initialVolume: settings.playbackVolume,
+    initialSpeed: settings.playbackSpeed,
+    initialShuffle: settings.shuffle,
+    initialRepeat: settings.repeatMode,
+    onTrackUpdated: refreshLibrary,
+  });
+
+  const socialPlayer = useSocialAudioPlayer();
+
+  useEffect(() => {
+    let unsubScan: (() => void) | undefined;
+    let unsubTrans: (() => void) | undefined;
+
+    (async () => {
+      const [s, f, tr, pls, prog, pending] = await Promise.all([
+        client.getSettings(),
+        client.listFolders(),
+        client.getAllTracks(false),
+        client.listPlaylists(),
+        client.getScanProgress(),
+        client.hasPendingScan(),
+      ]);
+      setSettings(s);
+      setFolders(f);
+      setAllTracks(tr);
+      setFilteredTracks(tr);
+      setPlaylists(pls);
+      setScanProgress(prog);
+      setHasPendingScan(pending);
+      if (tr.length > 0) setInspectedTrack(tr[0]);
+
+      if (s.autoScanOnStart && f.length > 0 && typeof window !== 'undefined' && window.aetherAPI) {
+        client.startScan({ resume: pending }).then(() => refreshLibrary());
+      }
+
+      await refreshSocial(getStoredToken(), 'for_you');
+
+      player.setVolume(s.playbackVolume);
+      player.setPlaybackSpeed(s.playbackSpeed);
+      setReady(true);
+    })();
+
+    unsubScan = client.onScanProgress((p) => {
+      setScanProgress(p);
+      if (p.status === 'completed' || p.status === 'paused') {
+        refreshLibrary();
+      }
+    });
+
+    unsubTrans = client.onTranscriptionProgress((ev) => {
+      setTranscriptionMsg(ev.message);
+      if (ev.stage === 'done' || ev.stage === 'no_speech' || ev.stage === 'error') {
+        setTranscribingTrackId(null);
+        refreshLibrary();
+      }
+    });
+
+    return () => {
+      unsubScan?.();
+      unsubTrans?.();
+    };
+  }, [client, refreshLibrary]);
+
+  useEffect(() => {
+    if (!ready) return;
+    client.voxListFeed(token, { tab: feedTab, status: 'published' }).then(setPosts).catch(() => {});
+  }, [ready, feedTab, token, client]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    client.queryLibrary(filters, sort).then((res) => {
+      if (cancelled) return;
+      setFilteredTracks(res.tracks);
+      setSnippetMatches(res.matchedTranscriptSnippets);
+      setInterpretedSummary(res.interpretedFiltersSummary);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, allTracks, filters, sort, client]);
+
+  useEffect(() => {
+    const targetId = inspectedTrack?.id ?? player.currentTrack?.id;
+    if (!targetId) {
+      setInspectedSegments([]);
+      return;
+    }
+    if (targetId === player.currentTrack?.id) {
+      setInspectedSegments(player.transcriptSegments);
+      return;
+    }
+    client.getTranscriptSegments(targetId).then(setInspectedSegments);
+  }, [inspectedTrack?.id, player.currentTrack?.id, player.transcriptSegments, allTracks, client]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setShowSearchSuggestions(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        navigateTo('all');
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.code === 'Space') {
+        if (socialPlayer.isPlaying && socialPlayer.activePost) {
+          e.preventDefault();
+          socialPlayer.pauseSocialAudio();
+        } else if (player.currentTrack) {
+          e.preventDefault();
+          player.togglePlayPause();
+        }
+      } else if (e.key === 'ArrowRight') {
+        if (player.currentTrack && !socialPlayer.isPlaying) {
+          e.preventDefault();
+          player.skipBy(10);
+        }
+      } else if (e.key === 'ArrowLeft') {
+        if (player.currentTrack && !socialPlayer.isPlaying) {
+          e.preventDefault();
+          player.skipBy(-10);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [player, socialPlayer, navigateTo]);
+
+  const handleAddFolders = async (paths: string[]) => {
+    const res = await client.addFolders(paths);
+    if (res.errors.length > 0) showToast(res.errors.join(' | '));
+    await refreshLibrary();
+  };
+
+  const handlePickAndAddFolders = async () => {
+    const picked = await client.pickFolders();
+    if (picked.length > 0) {
+      await handleAddFolders(picked);
+      await client.updateSettings({ onboardingCompleted: true });
+      await client.startScan();
+      await refreshLibrary();
+    }
+  };
+
+  const handleStartFirstScan = async () => {
+    const next = await client.updateSettings({ onboardingCompleted: true });
+    setSettings(next);
+    setShowOnboarding(false);
+    await client.startScan();
+    await refreshLibrary();
+  };
+
+  const handleTranscribe = async (trackId: string, language = 'auto', force = false) => {
+    setTranscribingTrackId(trackId);
+    setTranscriptionMsg('Préparation de la reconnaissance vocale locale...');
+    const res = await client.transcribeTrack(trackId, {
+      language,
+      force,
+      useExternal: settings.externalTranscriptionEnabled,
+    });
+    setTranscribingTrackId(null);
+    setTranscriptionMsg(null);
+    if (res.status === 'done') {
+      showToast('Transcription générée avec succès.');
+      if (player.currentTrack?.id === trackId) {
+        player.setTranscriptSegments(res.segments);
+      }
+    } else {
+      showToast(res.message);
+    }
+    await refreshLibrary();
+  };
+
+  const handleExportTranscript = async (trackId: string, format: 'txt' | 'srt' | 'vtt') => {
+    const res = await client.exportTranscript(trackId, format);
+    if (res.ok && res.savedPath) {
+      showToast(`Exporté vers ${res.savedPath}`);
+    } else if (res.error) {
+      showToast(res.error);
+    }
+  };
+
+  const currentFluidPreset =
+    FLUID_PRESETS.find((p) => p.id === settings.fluidPresetId) ?? FLUID_PRESETS[0];
+
+  const handleCycleFluid = useCallback(async () => {
+    const idx = FLUID_PRESETS.findIndex((p) => p.id === settings.fluidPresetId);
+    const nextPreset = FLUID_PRESETS[(idx + 1) % FLUID_PRESETS.length];
+    const next = await client.updateSettings({ fluidPresetId: nextPreset.id });
+    setSettings(next);
+  }, [client, settings.fluidPresetId]);
+
+  const handlePlayFromList = (track: AudioTrack, startAtSec?: number, customQueue?: AudioTrack[]) => {
+    socialPlayer.pauseSocialAudio();
+    setInspectedTrack(track);
+    player.playTrack(track, customQueue ?? filteredTracks, startAtSec);
+    if (miniPlayerMode === 'hidden') changeMiniPlayerMode('compact');
+  };
+
+  const handleToggleSocialAudio = (post: VoxPost) => {
+    socialPlayer.togglePostAudio(post, () => {
+      player.pauseLocalAudio();
+    });
+    if (miniPlayerMode === 'hidden') changeMiniPlayerMode('compact');
+  };
+
+  const handleOpenComposer = (kind: VoxPostKind = 'text', draft?: VoxPost | null) => {
+    if (!currentUser || !token) {
+      showToast('Connectez-vous ou créez votre compte VOX pour publier.');
+      setAuthModalMode(usersCount === 0 ? 'register' : 'login');
+      return;
+    }
+    setComposerState({ open: true, kind, draft: draft ?? null });
+  };
+
+  const handleOpenAuthor = (userId: string) => {
+    setProfileUserId(userId);
+    navigateTo('vox_profile');
+  };
+
+  const handleStartDmWith = async (userId: string) => {
+    if (!currentUser || !token) {
+      setAuthModalMode('login');
+      return;
+    }
+    const conv = await client.voxGetOrCreateDirectConversation(token, userId);
+    setInitialConvId(conv.id);
+    await refreshSocial();
+    navigateTo('vox_messages');
+  };
+
+  const handleLogout = async () => {
+    if (token) {
+      await client.voxLogout(token).catch(() => {});
+    }
+    setStoredToken(null);
+    setToken(null);
+    setCurrentUser(null);
+    await refreshSocial(null);
+    showToast('Session fermée.');
+  };
+
+  const isLocalSection = LOCAL_AUDIO_PAGES.includes(activePage);
+  const favoritesCount = allTracks.filter((t) => t.isFavorite).length;
+  const unclassifiedCount = allTracks.filter((t) => t.category === 'unclassified').length;
+  const transcriptionsCount = allTracks.filter((t) => t.transcriptStatus === 'done').length;
+  const unreadNotifications = notifications.filter((n) => !n.isRead).length;
+  const unreadMessages = conversations.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
+
+  const quickSuggestions = filters.searchQuery.trim()
+    ? allTracks
+        .filter((t) => {
+          const q = filters.searchQuery.toLowerCase();
+          return (
+            getDisplayTitle(t).toLowerCase().includes(q) ||
+            (t.tagArtist ?? '').toLowerCase().includes(q) ||
+            CATEGORY_LABELS[t.category].toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 5)
+    : [];
+
+  const activeTrackFresh = player.currentTrack
+    ? allTracks.find((t) => t.id === player.currentTrack?.id) ?? player.currentTrack
+    : null;
+
+  const activeMiniMedia = buildActiveMiniMedia({
+    localTrack: activeTrackFresh,
+    localPlaying: player.isPlaying,
+    localTime: player.currentTime,
+    localDuration: player.duration,
+    localVolume: player.volume,
+    socialPost: socialPlayer.activePost,
+    socialPlaying: socialPlayer.isPlaying,
+    socialTime: socialPlayer.currentTime,
+    socialDuration: socialPlayer.duration,
+    socialVolume: socialPlayer.volume,
+  });
+
+  const anyAudioPlaying = player.isPlaying || socialPlayer.isPlaying;
+
+  return (
+    <>
+      <FluidBackground
+        isPlaying={anyAudioPlaying}
+        intense={Boolean(player.expanded || lyricsTheaterOpen)}
+        presetId={settings.fluidPresetId}
+      />
+
+      {!player.expanded && (
+        <div className="app-shell">
+          <div className="app-workspace">
+            {/* ZONE 1 : BARRE LATÉRALE GAUCHE (VOX d'abord, Mon Audio Local en secondaire) */}
+            <Sidebar
+              activePage={activePage}
+              collapsed={sidebarCollapsed}
+              onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+              onNavigate={(p) => {
+                if (p === 'vox_profile') setProfileUserId(currentUser?.id ?? null);
+                navigateTo(p);
+              }}
+              onOpenPlaylist={(plId) => {
+                setLyricsTheaterOpen(false);
+                setActivePlaylistId(plId);
+                setActivePage('playlists');
+              }}
+              onOpenComposer={() => handleOpenComposer('text')}
+              onOpenAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+              currentUser={currentUser}
+              unreadNotifications={unreadNotifications}
+              unreadMessages={unreadMessages}
+              playlists={playlists}
+              totalTracks={allTracks.length}
+              favoritesCount={favoritesCount}
+              unclassifiedCount={unclassifiedCount}
+              transcriptionsCount={transcriptionsCount}
+              scanProgress={scanProgress}
+              hasPendingScan={hasPendingScan}
+              onTriggerScan={() => client.startScan().then(refreshLibrary)}
+              onResumeScan={() => client.startScan({ resume: true }).then(refreshLibrary)}
+            />
+
+            {/* ZONE 2 : CONTENU CENTRAL VOX & AUDIO */}
+            <main className="main-content">
+              <header className="global-topbar">
+                <div className="topbar-left">
+                  <button
+                    className="topbar-circle-btn"
+                    onClick={goBack}
+                    disabled={navIndex === 0 && !lyricsTheaterOpen}
+                    title="Précédent"
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <button
+                    className="topbar-circle-btn"
+                    onClick={goForward}
+                    disabled={navIndex >= navHistory.length - 1}
+                    title="Suivant"
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                  <button
+                    className="topbar-circle-btn"
+                    onClick={() => navigateTo('vox_feed')}
+                    title="Accueil VOX"
+                  >
+                    <Home size={16} />
+                  </button>
+                </div>
+
+                {/* Recherche intelligente contextuelle */}
+                <form
+                  className="search-pill-wrap"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!isLocalSection) {
+                      setVoxDiscoverQuery(voxSearchInput.trim());
+                      navigateTo('vox_discover');
+                    }
+                  }}
+                >
+                  <Search size={15} color="#a4b0cc" style={{ position: 'absolute', left: 14, pointerEvents: 'none' }} />
+                  {isLocalSection ? (
+                    <>
+                      <input
+                        ref={searchInputRef}
+                        className="search-pill"
+                        placeholder="Rechercher dans Mon Audio Local..."
+                        value={filters.searchQuery}
+                        onFocus={() => setShowSearchSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowSearchSuggestions(false), 180)}
+                        onChange={(e) => {
+                          setFilters((prev) => ({ ...prev, searchQuery: e.target.value }));
+                          if ((activePage !== 'all' || lyricsTheaterOpen) && e.target.value.trim().length > 0) {
+                            navigateTo('all');
+                          }
+                        }}
+                      />
+                      {filters.searchQuery && (
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          style={{ position: 'absolute', right: 6, padding: 4 }}
+                          onClick={() => setFilters((prev) => ({ ...prev, searchQuery: '' }))}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                      {showSearchSuggestions && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: 44,
+                            left: 0,
+                            right: 0,
+                            zIndex: 55,
+                            background: 'rgba(18, 18, 29, 0.94)',
+                            backdropFilter: 'blur(26px)',
+                            border: '1px solid rgba(255,255,255,0.14)',
+                            borderRadius: 16,
+                            boxShadow: '0 20px 50px rgba(0,0,0,0.7)',
+                            padding: 10,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                          }}
+                        >
+                          {!filters.searchQuery.trim() ? (
+                            <>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 6px' }}>
+                                Recherches intelligentes locales
+                              </div>
+                              {QUICK_SEARCH_SUGGESTIONS.map((s) => (
+                                <button
+                                  type="button"
+                                  key={s}
+                                  className="nav-item"
+                                  style={{ padding: '7px 10px', fontSize: 12.5 }}
+                                  onMouseDown={() => {
+                                    setFilters((prev) => ({ ...prev, searchQuery: s }));
+                                    navigateTo('all');
+                                    setShowSearchSuggestions(false);
+                                  }}
+                                >
+                                  <Sparkles size={13} color="#20D9FF" /> {s}
+                                </button>
+                              ))}
+                            </>
+                          ) : quickSuggestions.length > 0 ? (
+                            quickSuggestions.map((t) => (
+                              <button
+                                type="button"
+                                key={t.id}
+                                className="nav-item"
+                                style={{ padding: '7px 10px', fontSize: 12.5 }}
+                                onMouseDown={() => {
+                                  handlePlayFromList(t);
+                                  setShowSearchSuggestions(false);
+                                }}
+                              >
+                                <span>{getDisplayTitle(t)}</span>
+                                <span className="nav-badge">{CATEGORY_LABELS[t.category]}</span>
+                              </button>
+                            ))
+                          ) : (
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 6 }}>
+                              Filtrer dans Tous les audios...
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        ref={searchInputRef}
+                        className="search-pill"
+                        placeholder="Rechercher créateurs, publications, #sujets, posters, audios VOX..."
+                        value={voxSearchInput}
+                        onChange={(e) => setVoxSearchInput(e.target.value)}
+                      />
+                      {voxSearchInput && (
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-ghost"
+                          style={{ position: 'absolute', right: 6, padding: 4 }}
+                          onClick={() => {
+                            setVoxSearchInput('');
+                            setVoxDiscoverQuery('');
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </form>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {activeMiniMedia && miniPlayerMode === 'hidden' && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="restore-mini-player"
+                      style={{ padding: '6px 12px', fontSize: 12, borderColor: 'rgba(32,217,255,0.4)' }}
+                      onClick={() => changeMiniPlayerMode('expanded')}
+                      title="Réafficher le mini-lecteur"
+                    >
+                      <Disc3 size={14} color={anyAudioPlaying ? '#34d399' : '#20D9FF'} />
+                      Lecteur
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn"
+                    data-fluid-cycle="true"
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                    onClick={handleCycleFluid}
+                    title="Appuyer pour changer directement de design fluide"
+                  >
+                    <Sparkles size={14} color="#20D9FF" />
+                    <span className="hide-on-narrow">{currentFluidPreset.name}</span>
+                  </button>
+
+                  {isLocalSection && (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                      onClick={() => setRightPanelOpen((v) => !v)}
+                      title={rightPanelOpen ? 'Masquer le panneau droit' : 'Afficher le panneau droit'}
+                    >
+                      {rightPanelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+                      Détails
+                    </button>
+                  )}
+
+                  {currentUser ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="topbar-profile-btn"
+                        style={{ padding: '4px 10px 4px 5px', fontSize: 12 }}
+                        onClick={() => {
+                          setProfileUserId(currentUser.id);
+                          navigateTo('vox_profile');
+                        }}
+                      >
+                        <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={24} />
+                        <span>@{currentUser.handle}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        data-testid="topbar-logout-btn"
+                        onClick={handleLogout}
+                        title="Déconnexion"
+                      >
+                        <LogOut size={15} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="topbar-login-btn"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => setAuthModalMode('login')}
+                      >
+                        <LogIn size={14} /> Connexion
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid="topbar-register-btn"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => setAuthModalMode('register')}
+                      >
+                        <UserPlus size={14} /> Créer un compte
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </header>
+
+              <ScanProgressBanner
+                progress={scanProgress}
+                onPause={() => client.pauseScan()}
+                onResume={() => client.startScan({ resume: true }).then(refreshLibrary)}
+                onCancel={() => client.cancelScan()}
+              />
+
+              {lyricsTheaterOpen && activeTrackFresh ? (
+                <LyricsTheaterView
+                  track={activeTrackFresh}
+                  currentTime={player.currentTime}
+                  segments={player.transcriptSegments}
+                  transcribing={transcribingTrackId === activeTrackFresh.id}
+                  progressMsg={transcriptionMsg}
+                  onClose={() => setLyricsTheaterOpen(false)}
+                  onSeek={player.seek}
+                  onTranscribe={handleTranscribe}
+                  onUpdateSegmentText={async (segId, newText) => {
+                    await client.updateTranscriptSegment(segId, newText);
+                    await player.refreshTranscript(activeTrackFresh.id);
+                  }}
+                  onExport={handleExportTranscript}
+                />
+              ) : (
+                <div className="page-scroll">
+                  {/* PAGES SOCIALES VOX */}
+                  {activePage === 'vox_feed' && (
+                    <VoxFeedPage
+                      posts={posts}
+                      drafts={drafts}
+                      activeTab={feedTab}
+                      showDrafts={showDrafts}
+                      currentUser={currentUser}
+                      token={token}
+                      socialAudioActiveId={socialPlayer.activePost?.id ?? null}
+                      socialAudioPlaying={socialPlayer.isPlaying}
+                      socialAudioTime={socialPlayer.currentTime}
+                      socialAudioDuration={socialPlayer.duration}
+                      collections={collections}
+                      conversations={conversations}
+                      onChangeTab={(t) => {
+                        setShowDrafts(false);
+                        setFeedTab(t);
+                      }}
+                      onToggleDrafts={() => setShowDrafts((v) => !v)}
+                      onOpenComposer={handleOpenComposer}
+                      onOpenAuth={(m) => setAuthModalMode(m)}
+                      onToggleSocialAudio={handleToggleSocialAudio}
+                      onOpenAuthor={handleOpenAuthor}
+                      onPostMutated={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_discover' && (
+                    <VoxDiscoverPage
+                      initialQuery={voxDiscoverQuery}
+                      currentUser={currentUser}
+                      token={token}
+                      socialAudioActiveId={socialPlayer.activePost?.id ?? null}
+                      socialAudioPlaying={socialPlayer.isPlaying}
+                      socialAudioTime={socialPlayer.currentTime}
+                      socialAudioDuration={socialPlayer.duration}
+                      collections={collections}
+                      conversations={conversations}
+                      onToggleSocialAudio={handleToggleSocialAudio}
+                      onOpenAuthor={handleOpenAuthor}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onPostMutated={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_messages' && (
+                    <VoxMessagesPage
+                      currentUser={currentUser}
+                      token={token}
+                      initialConversationId={initialConvId}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_notifications' && (
+                    <VoxNotificationsPage
+                      currentUser={currentUser}
+                      notifications={notifications}
+                      onMarkAllRead={async () => {
+                        if (!token) return;
+                        await client.voxMarkNotificationRead(token);
+                        await refreshSocial();
+                      }}
+                      onMarkOneRead={async (nid) => {
+                        if (!token) return;
+                        await client.voxMarkNotificationRead(token, nid);
+                        await refreshSocial();
+                      }}
+                      onOpenActor={handleOpenAuthor}
+                      onOpenMessages={(convId) => {
+                        setInitialConvId(convId ?? null);
+                        navigateTo('vox_messages');
+                      }}
+                      onRequireAuth={() => setAuthModalMode(usersCount === 0 ? 'register' : 'login')}
+                    />
+                  )}
+
+                  {(activePage === 'vox_profile' || activePage === 'vox_collections') && (
+                    <VoxProfilePage
+                      profileUserId={activePage === 'vox_collections' ? currentUser?.id ?? null : profileUserId}
+                      initialTab={activePage === 'vox_collections' ? 'favorites' : 'posts'}
+                      currentUser={currentUser}
+                      token={token}
+                      playlists={playlists}
+                      collections={collections}
+                      conversations={conversations}
+                      socialAudioActiveId={socialPlayer.activePost?.id ?? null}
+                      socialAudioPlaying={socialPlayer.isPlaying}
+                      socialAudioTime={socialPlayer.currentTime}
+                      socialAudioDuration={socialPlayer.duration}
+                      onToggleSocialAudio={handleToggleSocialAudio}
+                      onOpenAuthor={handleOpenAuthor}
+                      onOpenAuth={(m) => setAuthModalMode(m)}
+                      onStartDmWith={handleStartDmWith}
+                      onOpenPlaylist={(plId) => {
+                        setActivePlaylistId(plId);
+                        navigateTo('playlists');
+                      }}
+                      onProfileUpdated={(updated) => setCurrentUser(updated)}
+                      onPostMutated={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {activePage === 'vox_admin' && (
+                    <VoxAdminPage
+                      currentUser={currentUser}
+                      onRefreshFeed={() => refreshSocial()}
+                      onToast={showToast}
+                    />
+                  )}
+
+                  {/* PAGES SECONDAIRES : AUDIO PERSONNEL DE L'APPAREIL */}
+                  {activePage === 'home' && (
+                    <HomePage
+                      tracks={allTracks}
+                      playlists={playlists}
+                      hasFolders={folders.length > 0}
+                      onNavigate={navigateTo}
+                      onOpenCategory={(cat) => {
+                        setActiveCategoryParam(cat);
+                        navigateTo('categories');
+                      }}
+                      onOpenPlaylist={(plId) => {
+                        setActivePlaylistId(plId);
+                        navigateTo('playlists');
+                      }}
+                      onPlayTrack={(t, q) => handlePlayFromList(t, undefined, q)}
+                      onFocusSearch={() => searchInputRef.current?.focus()}
+                      onAddFolderFlow={() => setShowOnboarding(true)}
+                    />
+                  )}
+
+                  {activePage === 'all' && (
+                    <AllAudiosPage
+                      allTracks={allTracks}
+                      filteredTracks={filteredTracks}
+                      filters={filters}
+                      sort={sort}
+                      viewMode={viewMode}
+                      interpretedSummary={interpretedSummary}
+                      snippetMatches={snippetMatches}
+                      currentTrackId={player.currentTrack?.id ?? null}
+                      isPlaying={player.isPlaying}
+                      playlists={playlists}
+                      onFiltersChange={setFilters}
+                      onSortChange={setSort}
+                      onViewModeChange={setViewMode}
+                      onCreateFilteredPlaylist={() => {
+                        setFilterPlaylistName('');
+                        setCreateFilterPlaylistModal(true);
+                      }}
+                      onSelectTrack={(t) => {
+                        setInspectedTrack(t);
+                        setRightPanelOpen(true);
+                      }}
+                      onPlayTrack={(t, startSec) => handlePlayFromList(t, startSec)}
+                      onTogglePlayPause={() => {
+                        socialPlayer.pauseSocialAudio();
+                        player.togglePlayPause();
+                      }}
+                      onToggleFavorite={async (id) => {
+                        await client.toggleFavorite(id);
+                        await refreshLibrary();
+                      }}
+                      onToggleListenLater={async (id) => {
+                        await client.toggleListenLater(id);
+                        await refreshLibrary();
+                      }}
+                      onAddToQueue={player.addToQueue}
+                      onAddToPlaylist={async (pid, ids) => {
+                        await client.addTracksToPlaylist(pid, ids);
+                        await refreshLibrary();
+                        showToast(`${ids.length} fichier(s) ajouté(s) à la playlist.`);
+                      }}
+                      onRevealInFolder={async (id) => {
+                        const res = await client.revealInFolder(id);
+                        if (!res.ok && res.error) showToast(res.error);
+                      }}
+                      onRequestRename={(t) => {
+                        setRenameTarget(t);
+                        setRenameInput(t.fileName.replace(/\.[^.]+$/, ''));
+                      }}
+                      onRequestRemove={(t) => setRemoveTarget(t)}
+                    />
+                  )}
+
+                  {activePage === 'playlists' && (
+                    <PlaylistsPage
+                      playlists={playlists}
+                      activePlaylistId={activePlaylistId}
+                      onSelectPlaylist={setActivePlaylistId}
+                      onPlayTracks={(trList, idx = 0) => {
+                        if (trList[idx]) handlePlayFromList(trList[idx], undefined, trList);
+                      }}
+                      onCreatePlaylist={async (name, desc) => {
+                        await client.createPlaylist(name, desc || null, 'custom');
+                        await refreshLibrary();
+                        showToast(`Playlist « ${name} » créée.`);
+                      }}
+                      onDeletePlaylist={async (pid) => {
+                        await client.deletePlaylist(pid);
+                        await refreshLibrary();
+                        showToast('Playlist supprimée.');
+                      }}
+                      onToggleFavorite={async (pid) => {
+                        await client.togglePlaylistFavorite(pid);
+                        await refreshLibrary();
+                      }}
+                      onRemoveTrackFromPlaylist={async (pid, tid) => {
+                        await client.removeTrackFromPlaylist(pid, tid);
+                        await refreshLibrary();
+                      }}
+                      onReorderPlaylist={async (pid, orderedIds) => {
+                        await client.reorderPlaylistTracks(pid, orderedIds);
+                        await refreshLibrary();
+                      }}
+                    />
+                  )}
+
+                  {activePage === 'categories' && (
+                    <CategoriesPage
+                      tracks={allTracks}
+                      initialCategory={activeCategoryParam}
+                      onPlayTrack={(t, q) => handlePlayFromList(t, undefined, q)}
+                      onReclassify={async (id, cat, sub) => {
+                        await client.updateClassification(id, cat, sub);
+                        await refreshLibrary();
+                      }}
+                      onSelectTrack={setInspectedTrack}
+                    />
+                  )}
+
+                  {activePage === 'folders' && (
+                    <FoldersPage
+                      folders={folders}
+                      tracks={allTracks}
+                      onPickAndAddFolders={handlePickAndAddFolders}
+                      onToggleFolderEnabled={async (id, en) => {
+                        await client.setFolderEnabled(id, en);
+                        await refreshLibrary();
+                      }}
+                      onRemoveFolder={async (id) => {
+                        await client.removeFolder(id);
+                        await refreshLibrary();
+                      }}
+                      onScanNow={() => client.startScan().then(refreshLibrary)}
+                      onPlayTrack={(t, q) => handlePlayFromList(t, undefined, q)}
+                      onSelectTrack={setInspectedTrack}
+                    />
+                  )}
+
+                  {activePage === 'favorites' && (
+                    <FavoritesPage
+                      tracks={allTracks}
+                      currentTrackId={player.currentTrack?.id ?? null}
+                      isPlaying={player.isPlaying}
+                      playlists={playlists}
+                      onPlayTrack={(t, q) => handlePlayFromList(t, undefined, q)}
+                      onTogglePlayPause={player.togglePlayPause}
+                      onSelectTrack={setInspectedTrack}
+                      onToggleFavorite={async (id) => {
+                        await client.toggleFavorite(id);
+                        await refreshLibrary();
+                      }}
+                      onToggleListenLater={async (id) => {
+                        await client.toggleListenLater(id);
+                        await refreshLibrary();
+                      }}
+                      onAddToQueue={player.addToQueue}
+                      onAddToPlaylist={async (pid, ids) => {
+                        await client.addTracksToPlaylist(pid, ids);
+                        await refreshLibrary();
+                      }}
+                      onRevealInFolder={(id) => client.revealInFolder(id)}
+                      onRequestRename={(t) => {
+                        setRenameTarget(t);
+                        setRenameInput(t.fileName.replace(/\.[^.]+$/, ''));
+                      }}
+                      onRequestRemove={setRemoveTarget}
+                    />
+                  )}
+
+                  {activePage === 'recent' && (
+                    <RecentPage
+                      tracks={allTracks}
+                      onPlayTrack={(t, q) => handlePlayFromList(t, undefined, q)}
+                      onSelectTrack={setInspectedTrack}
+                    />
+                  )}
+
+                  {activePage === 'history' && <HistoryPage onPlayTrack={(t) => handlePlayFromList(t)} />}
+
+                  {activePage === 'transcriptions' && (
+                    <TranscriptionsPage
+                      tracks={allTracks}
+                      transcribingTrackId={transcribingTrackId}
+                      progressMsg={transcriptionMsg}
+                      onPlayTrackAt={(t, sec) => handlePlayFromList(t, sec, [t])}
+                      onTranscribe={handleTranscribe}
+                      onExport={handleExportTranscript}
+                    />
+                  )}
+
+                  {activePage === 'storage' && (
+                    <StoragePage
+                      onRevealInFolder={(id) => client.revealInFolder(id)}
+                      onRemoveTrack={async (id) => {
+                        await client.removeTrackFromLibrary(id);
+                        await refreshLibrary();
+                      }}
+                    />
+                  )}
+
+                  {activePage === 'settings' && (
+                    <SettingsPage
+                      settings={settings}
+                      onUpdateSettings={async (partial) => {
+                        const next = await client.updateSettings(partial);
+                        setSettings(next);
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </main>
+
+            {/* ZONE 3 : PANNEAU DROIT OPTIONNEL POUR L'AUDIO LOCAL */}
+            {rightPanelOpen && isLocalSection && (
+              <RightPanel
+                selectedTrack={inspectedTrack ?? activeTrackFresh}
+                queue={player.queue}
+                currentTrackId={player.currentTrack?.id ?? null}
+                transcriptSegments={inspectedSegments}
+                onClose={() => setRightPanelOpen(false)}
+                onPlayTrack={(t, sec) => handlePlayFromList(t, sec)}
+                onRemoveFromQueue={player.removeFromQueue}
+                onClearQueue={player.clearQueue}
+                onReclassify={async (id, cat, sub) => {
+                  await client.updateClassification(id, cat, sub);
+                  await refreshLibrary();
+                }}
+                onTranscribe={(id) => handleTranscribe(id, settings.defaultTranscriptionLanguage, false)}
+                onRevealInFolder={(id) => client.revealInFolder(id)}
+                onToggleListenLater={async (id) => {
+                  await client.toggleListenLater(id);
+                  await refreshLibrary();
+                }}
+                onToggleFavorite={async (id) => {
+                  await client.toggleFavorite(id);
+                  await refreshLibrary();
+                }}
+              />
+            )}
+          </div>
+
+          {/* BARRE NAVIGATION MOBILE RESPONSIVE */}
+          <nav className="mobile-bottom-nav" aria-label="Navigation mobile VOX">
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost ${activePage === 'vox_feed' ? 'active' : ''}`}
+              onClick={() => navigateTo('vox_feed')}
+              title="Fil VOX"
+            >
+              <Globe2 size={18} color={activePage === 'vox_feed' ? '#20D9FF' : undefined} />
+            </button>
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost ${activePage === 'vox_discover' ? 'active' : ''}`}
+              onClick={() => navigateTo('vox_discover')}
+              title="Découvrir"
+            >
+              <Compass size={18} color={activePage === 'vox_discover' ? '#20D9FF' : undefined} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-icon"
+              onClick={() => handleOpenComposer('text')}
+              title="Publier sur VOX"
+            >
+              <Feather size={17} />
+            </button>
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost ${activePage === 'vox_messages' ? 'active' : ''}`}
+              onClick={() => navigateTo('vox_messages')}
+              title="Messages"
+            >
+              <MessageCircle size={18} color={activePage === 'vox_messages' ? '#20D9FF' : undefined} />
+            </button>
+            <button
+              type="button"
+              className={`btn btn-icon btn-ghost ${isLocalSection ? 'active' : ''}`}
+              onClick={() => navigateTo('all')}
+              title="Mon Audio Local"
+            >
+              <Music2 size={18} color={isLocalSection ? '#20D9FF' : undefined} />
+            </button>
+          </nav>
+
+          {/* NOUVEAU MINI-LECTEUR FLOTTANT SECONDAIRE DÉPLAÇABLE */}
+          <FloatingMiniPlayer
+            media={activeMiniMedia}
+            mode={miniPlayerMode}
+            onChangeMode={changeMiniPlayerMode}
+            onTogglePlay={() => {
+              if (activeMiniMedia?.source === 'social' && socialPlayer.activePost) {
+                socialPlayer.togglePostAudio(socialPlayer.activePost, () => player.pauseLocalAudio());
+              } else {
+                socialPlayer.pauseSocialAudio();
+                player.togglePlayPause();
+              }
+            }}
+            onPrev={player.playPrev}
+            onNext={() => player.playNext(false)}
+            onSeek={(sec) => {
+              if (activeMiniMedia?.source === 'social') socialPlayer.seekSocialAudio(sec);
+              else player.seek(sec);
+            }}
+            onVolume={(v) => {
+              if (activeMiniMedia?.source === 'social') socialPlayer.setSocialVolume(v);
+              else player.setVolume(v);
+            }}
+            onOpenFullPlayer={() => player.setExpanded(true)}
+          />
+        </div>
+      )}
+
+      {/* LECTEUR DÉVELOPPÉ LOCAL */}
+      {activeTrackFresh && player.expanded && (
+        <ExpandedPlayer
+          track={activeTrackFresh}
+          isPlaying={player.isPlaying}
+          currentTime={player.currentTime}
+          duration={player.duration}
+          volume={player.volume}
+          muted={player.muted}
+          playbackSpeed={player.playbackSpeed}
+          shuffle={player.shuffle}
+          repeatMode={player.repeatMode}
+          sleepTimer={player.sleepTimer}
+          playbackError={player.playbackError}
+          segments={player.transcriptSegments}
+          subtitleMode={settings.subtitleDisplayMode}
+          subtitlesEnabled={settings.subtitlesEnabled}
+          transcribing={transcribingTrackId === activeTrackFresh.id}
+          transcriptionProgressMsg={transcriptionMsg}
+          onClose={() => player.setExpanded(false)}
+          onTogglePlay={() => {
+            socialPlayer.pauseSocialAudio();
+            player.togglePlayPause();
+          }}
+          onPrev={player.playPrev}
+          onNext={() => player.playNext(false)}
+          onSeek={player.seek}
+          onSkipBy={player.skipBy}
+          onVolumeChange={player.setVolume}
+          onToggleMute={player.toggleMute}
+          onSpeedChange={player.setPlaybackSpeed}
+          onToggleShuffle={player.toggleShuffle}
+          onCycleRepeat={player.cycleRepeat}
+          onSleepTimerChange={player.startSleepMinutes}
+          onToggleFavorite={async (id) => {
+            await client.toggleFavorite(id);
+            await refreshLibrary();
+          }}
+          onToggleListenLater={async (id) => {
+            await client.toggleListenLater(id);
+            await refreshLibrary();
+          }}
+          onChangeSubtitleMode={async (mode) => {
+            const next = await client.updateSettings({ subtitleDisplayMode: mode });
+            setSettings(next);
+          }}
+          onToggleSubtitles={async () => {
+            const next = await client.updateSettings({
+              subtitlesEnabled: !settings.subtitlesEnabled,
+            });
+            setSettings(next);
+          }}
+          onTranscribe={handleTranscribe}
+          onUpdateSegmentText={async (segId, newText) => {
+            await client.updateTranscriptSegment(segId, newText);
+            await player.refreshTranscript(activeTrackFresh.id);
+          }}
+          onExportTranscript={handleExportTranscript}
+          fluidPresetName={currentFluidPreset.name}
+          onCycleFluid={handleCycleFluid}
+        />
+      )}
+
+      {/* AUTHENTIFICATION VOX (AUCUN COMPTE PAR DÉFAUT) */}
+      {authModalMode && (
+        <AuthModal
+          initialMode={authModalMode}
+          usersCount={usersCount}
+          onAuthenticated={async (user, newToken) => {
+            setStoredToken(newToken);
+            setToken(newToken);
+            setCurrentUser(user);
+            setAuthModalMode(null);
+            await refreshSocial(newToken);
+            showToast(`Bienvenue sur VOX, ${user.displayName} !`);
+          }}
+          onClose={() => setAuthModalMode(null)}
+        />
+      )}
+
+      {/* COMPOSER MULTIMÉDIA VOX */}
+      {composerState.open && currentUser && token && (
+        <VoxComposerModal
+          initialKind={composerState.kind}
+          draftPost={composerState.draft}
+          currentUser={currentUser}
+          token={token}
+          onPublished={async () => {
+            setComposerState({ open: false, kind: 'text', draft: null });
+            await refreshSocial();
+            showToast('Contenu VOX enregistré !');
+          }}
+          onClose={() => setComposerState({ open: false, kind: 'text', draft: null })}
+        />
+      )}
+
+      {/* ASSISTANT DOSSIERS LOCAUX (À LA DEMANDE UNIQUEMENT) */}
+      {showOnboarding && (
+        <OnboardingModal
+          folders={folders}
+          onAddFolders={handleAddFolders}
+          onRemoveFolder={async (id) => {
+            await client.removeFolder(id);
+            await refreshLibrary();
+          }}
+          onStartFirstScan={handleStartFirstScan}
+          onSkipForNow={async () => {
+            const next = await client.updateSettings({ onboardingCompleted: true });
+            setSettings(next);
+            setShowOnboarding(false);
+          }}
+        />
+      )}
+
+      {renameTarget && (
+        <div className="modal-backdrop">
+          <div className="modal-panel" style={{ maxWidth: 460 }}>
+            <h3 style={{ marginTop: 0 }}>Renommer le fichier audio</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              Fichier actuel : <strong>{renameTarget.fileName}</strong>
+            </p>
+            <input
+              className="select-input"
+              style={{ width: '100%' }}
+              value={renameInput}
+              onChange={(e) => setRenameInput(e.target.value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+              <button className="btn" onClick={() => setRenameTarget(null)}>
+                Annuler
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={!renameInput.trim()}
+                onClick={async () => {
+                  const res = await client.renameTrack(renameTarget.id, renameInput);
+                  if (!res.ok) showToast(res.error ?? 'Échec du renommage');
+                  else showToast('Fichier renommé.');
+                  setRenameTarget(null);
+                  await refreshLibrary();
+                }}
+              >
+                Confirmer le renommage
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {removeTarget && (
+        <div className="modal-backdrop">
+          <div className="modal-panel" style={{ maxWidth: 450 }}>
+            <h3 style={{ marginTop: 0 }}>Retirer de la bibliothèque ?</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              « {getDisplayTitle(removeTarget)} » sera retiré de votre liste locale, mais le fichier
+              original restera intact sur votre ordinateur.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+              <button className="btn" onClick={() => setRemoveTarget(null)}>
+                Annuler
+              </button>
+              <button
+                className="btn btn-primary"
+                style={{ background: '#dc2626' }}
+                onClick={async () => {
+                  await client.removeTrackFromLibrary(removeTarget.id);
+                  setRemoveTarget(null);
+                  await refreshLibrary();
+                }}
+              >
+                Retirer de la bibliothèque
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {createFilterPlaylistModal && (
+        <div className="modal-backdrop">
+          <div className="modal-panel" style={{ maxWidth: 450 }}>
+            <h3 style={{ marginTop: 0 }}>Créer une playlist dynamique à partir des filtres</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              Cette playlist se mettra automatiquement à jour lorsque de nouveaux fichiers
+              correspondants seront détectés.
+            </p>
+            <input
+              className="select-input"
+              style={{ width: '100%' }}
+              placeholder="Nom de la playlist..."
+              value={filterPlaylistName}
+              onChange={(e) => setFilterPlaylistName(e.target.value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+              <button className="btn" onClick={() => setCreateFilterPlaylistModal(false)}>
+                Annuler
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={!filterPlaylistName.trim()}
+                onClick={async () => {
+                  await client.createPlaylist(
+                    filterPlaylistName.trim(),
+                    'Playlist créée depuis les filtres avancés',
+                    'filtered',
+                    filters
+                  );
+                  setCreateFilterPlaylistModal(false);
+                  await refreshLibrary();
+                  showToast(`Playlist dynamique « ${filterPlaylistName.trim()} » créée.`);
+                }}
+              >
+                Créer la playlist
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: activeMiniMedia && miniPlayerMode !== 'hidden' ? 110 : 24,
+            left: 24,
+            zIndex: 95,
+            background: 'rgba(18, 18, 29, 0.96)',
+            border: '1px solid rgba(32, 217, 255, 0.45)',
+            borderRadius: 12,
+            padding: '10px 16px',
+            fontSize: 13,
+            boxShadow: '0 12px 32px rgba(0,0,0,0.6)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+    </>
+  );
+};
