@@ -96,15 +96,15 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           {totalAlerts > 0 && <span className="vox-m-dot-badge" aria-label={`${totalAlerts} alertes`} />}
         </button>
 
-        {/* Centre / gauche : nom RESONO */}
+        {/* Décalé à gauche à côté du menu : logo + nom RESONO compacts */}
         <button
           type="button"
-          className="resono-m-brand-center"
+          className="resono-m-brand-left"
           onClick={() => onNavigate('vox_feed')}
           aria-label="Accueil RESONO"
         >
-          <ResonoMonogram size={24} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
-          <span className="vox-m-wordmark resono-wordmark-text">RESONO</span>
+          <ResonoMonogram size={20} variant={uiTheme === 'light' ? 'light' : 'color'} withContainer />
+          <span className="vox-m-wordmark resono-wordmark-text resono-m-wordmark-sm">RESONO</span>
         </button>
 
         {/* Droite : icône montrant qui est connecté ou non connecté */}
