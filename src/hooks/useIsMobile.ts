@@ -43,8 +43,8 @@ function detectMobileState(): MobileState {
       (hasCoarsePointer && (isSmallPhysicalScreen || isTallPortrait));
 
     if (isWidePhone) {
-      const targetWidth = 400;
-      const zoom = Math.min(2.4, Math.max(1.25, Number((w / targetWidth).toFixed(3))));
+      const targetWidth = 440;
+      const zoom = Math.min(2.05, Math.max(1.15, Number((w / targetWidth).toFixed(3))));
       return { isMobile: true, zoom };
     }
   }
@@ -63,6 +63,7 @@ function syncMobileDom(state: MobileState): void {
     body.classList.toggle('vox-phone-wide-fix', wideFix);
   }
   if (root) {
+    root.classList.toggle('vox-is-mobile', state.isMobile);
     if (wideFix) {
       root.style.zoom = String(state.zoom);
       root.style.setProperty('--vox-mobile-zoom', String(state.zoom));

@@ -1379,55 +1379,80 @@ body.vox-is-mobile .main-content,
 .vox-mobile-shell .main-content {
   width: 100% !important;
   height: 100% !important;
+  overflow-x: hidden !important;
 }
 
 body.vox-is-mobile .page-scroll,
 .vox-mobile-shell .page-scroll {
-  padding: 6px 14px calc(108px + env(safe-area-inset-bottom, 0px)) !important;
-  gap: 14px !important;
+  padding: 4px 10px calc(94px + env(safe-area-inset-bottom, 0px)) !important;
+  gap: 10px !important;
+  overflow-x: hidden !important;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
-/* ---- EN-TÊTE MOBILE NATIF ---- */
+/* Masquer les barres de défilement (bandes sur les côtés) uniquement en mode mobile */
+html.vox-is-mobile,
+body.vox-is-mobile,
+body.vox-is-mobile *,
+.vox-mobile-shell,
+.vox-mobile-shell * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+html.vox-is-mobile::-webkit-scrollbar,
+body.vox-is-mobile::-webkit-scrollbar,
+body.vox-is-mobile *::-webkit-scrollbar,
+.vox-mobile-shell::-webkit-scrollbar,
+.vox-mobile-shell *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* ---- EN-TÊTE MOBILE NATIF (compact) ---- */
 .vox-m-header {
   flex-shrink: 0;
-  padding: max(12px, env(safe-area-inset-top, 12px)) 16px 10px;
+  padding: max(8px, env(safe-area-inset-top, 8px)) 12px 8px;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(22px) saturate(1.3);
   -webkit-backdrop-filter: blur(22px) saturate(1.3);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
   z-index: 30;
 }
 
 :root[data-theme='dark'] .vox-m-header {
   background: rgba(11, 12, 20, 0.92);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
 .vox-m-header-feed {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .vox-m-header-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .vox-m-brand-block {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   min-width: 0;
 }
 
 .vox-m-wordmark-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   background: none;
   border: none;
   padding: 0;
@@ -1436,25 +1461,25 @@ body.vox-is-mobile .page-scroll,
 }
 
 .vox-m-logo-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
   background: linear-gradient(135deg, #852BFF, #315BFF 62%, #20D9FF);
   color: #FFFFFF;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 5px 14px rgba(49, 91, 255, 0.28);
+  box-shadow: 0 3px 10px rgba(49, 91, 255, 0.25);
 }
 
 .vox-m-logo-mark.vox-m-logo-sm {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
 }
 
 .vox-m-wordmark {
-  font-size: 21px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: -0.04em;
   color: #14151A;
@@ -1466,7 +1491,7 @@ body.vox-is-mobile .page-scroll,
 }
 
 .vox-m-greeting {
-  font-size: 12.5px;
+  font-size: 10.5px;
   color: #646975;
   white-space: nowrap;
   overflow: hidden;
@@ -1489,14 +1514,14 @@ body.vox-is-mobile .page-scroll,
 .vox-m-header-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .vox-m-icon-btn {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: #FFFFFF;
@@ -1504,7 +1529,7 @@ body.vox-is-mobile .page-scroll,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   transition: transform var(--instant) ease, background var(--rapide) ease;
 }
 
@@ -1532,11 +1557,11 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-avatar-btn {
   padding: 0;
-  border: 2px solid #FFFFFF;
+  border: 1.5px solid #FFFFFF;
   border-radius: 50%;
   background: none;
   display: inline-flex;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
 
 :root[data-theme='dark'] .vox-m-avatar-btn {
@@ -1545,10 +1570,10 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-dot-badge {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 8px;
-  height: 8px;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: #FF3B6B;
   border: 1.5px solid #FFFFFF;
@@ -1558,11 +1583,11 @@ body.vox-is-mobile .page-scroll,
   border-color: #131520;
 }
 
-/* Barre de recherche pilule (façon Recz) */
+/* Barre de recherche pilule compacte */
 .vox-m-search-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
 }
 
 .vox-m-search-field {
@@ -1574,20 +1599,20 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-search-icon {
   position: absolute;
-  left: 14px;
+  left: 11px;
   color: #6B7280;
   pointer-events: none;
 }
 
 .vox-m-search-input {
   width: 100%;
-  height: 44px;
+  height: 35px;
   border-radius: 999px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: #F1F3F8;
   color: #14151A;
-  padding: 0 38px 0 42px;
-  font-size: 14px;
+  padding: 0 30px 0 34px;
+  font-size: 12.5px;
   outline: none;
   transition: border-color var(--rapide) ease, background var(--rapide) ease;
 }
@@ -1614,9 +1639,9 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-search-clear {
   position: absolute;
-  right: 10px;
-  width: 24px;
-  height: 24px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: none;
   background: rgba(15, 23, 42, 0.1);
@@ -1627,8 +1652,8 @@ body.vox-is-mobile .page-scroll,
 }
 
 .vox-m-filter-btn {
-  width: 44px;
-  height: 44px;
+  width: 35px;
+  height: 35px;
   border-radius: 50%;
   border: none;
   background: linear-gradient(135deg, #852BFF, #315BFF);
@@ -1637,7 +1662,7 @@ body.vox-is-mobile .page-scroll,
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 6px 16px rgba(49, 91, 255, 0.3);
+  box-shadow: 0 4px 12px rgba(49, 91, 255, 0.28);
   transition: transform var(--instant) ease;
 }
 
@@ -1650,21 +1675,21 @@ body.vox-is-mobile .page-scroll,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 58px;
+  gap: 8px;
+  min-height: 44px;
 }
 
 .vox-m-inner-left {
   display: flex;
   align-items: center;
-  min-width: 40px;
+  min-width: 32px;
 }
 
 .vox-m-inner-title {
   margin: 0;
   flex: 1;
   text-align: center;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #14151A;
@@ -1677,20 +1702,20 @@ body.vox-is-mobile .page-scroll,
   color: #FFFFFF;
 }
 
-/* ---- FIL MOBILE (Stories + Pill Tabs + Welcome + Quick Bar + Cards) ---- */
+/* ---- FIL MOBILE COMPACT (Créer + Welcome + Quick Bar + Cards) ---- */
 .vox-m-feed {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-top: 6px;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .vox-m-stories-strip {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
-  padding: 4px 2px 6px;
+  padding: 2px 2px 2px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -1703,12 +1728,12 @@ body.vox-is-mobile .page-scroll,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: none;
   background: none;
   padding: 0;
   flex-shrink: 0;
-  width: 66px;
+  width: 52px;
   cursor: pointer;
   transition: transform var(--instant) ease;
 }
@@ -1719,10 +1744,10 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-story-ring {
   position: relative;
-  width: 62px;
-  height: 62px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  padding: 2.5px;
+  padding: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1746,7 +1771,7 @@ body.vox-is-mobile .page-scroll,
   height: 100%;
   border-radius: 50%;
   background: #FFFFFF;
-  border: 2px solid #F6F7FB;
+  border: 1.5px solid #F6F7FB;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1782,12 +1807,12 @@ body.vox-is-mobile .page-scroll,
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 22px;
-  height: 22px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: #315BFF;
   color: #FFFFFF;
-  border: 2.5px solid #F6F7FB;
+  border: 2px solid #F6F7FB;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1798,10 +1823,10 @@ body.vox-is-mobile .page-scroll,
 }
 
 .vox-m-story-label {
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #363A45;
-  max-width: 66px;
+  max-width: 54px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1811,32 +1836,19 @@ body.vox-is-mobile .page-scroll,
   color: #D0D4E2;
 }
 
-/* Onglets pilule (façon Socialize / Together) */
-.vox-m-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 2px 0;
-  scrollbar-width: none;
-}
-
-.vox-m-tabs::-webkit-scrollbar {
-  display: none;
-}
-
+/* Pill secondaire (brouillons uniquement) */
 .vox-m-tab-pill {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 16px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: #FFFFFF;
   color: #555A67;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
   transition: all var(--rapide) var(--entree);
 }
@@ -1845,7 +1857,6 @@ body.vox-is-mobile .page-scroll,
   background: #14151A;
   color: #FFFFFF;
   border-color: #14151A;
-  box-shadow: 0 6px 16px rgba(20, 21, 26, 0.16);
 }
 
 :root[data-theme='dark'] .vox-m-tab-pill {
@@ -1858,44 +1869,43 @@ body.vox-is-mobile .page-scroll,
   background: linear-gradient(135deg, #852BFF, #315BFF);
   color: #FFFFFF;
   border-color: transparent;
-  box-shadow: 0 6px 18px rgba(133, 43, 255, 0.34);
 }
 
-/* Carte d'accueil épurée */
+/* Carte d'accueil compacte */
 .vox-m-welcome-card {
   position: relative;
   overflow: hidden;
-  border-radius: 24px;
-  padding: 20px 18px;
+  border-radius: 16px;
+  padding: 13px 13px;
   background: linear-gradient(145deg, #FFFFFF 0%, #EEF2FF 62%, #F3ECFF 100%);
   border: 1px solid rgba(49, 91, 255, 0.12);
-  box-shadow: 0 12px 28px rgba(31, 41, 88, 0.06);
+  box-shadow: 0 8px 20px rgba(31, 41, 88, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 :root[data-theme='dark'] .vox-m-welcome-card {
   background: linear-gradient(145deg, #161829 0%, #1F1938 65%, #122138 100%);
-  border-color: rgba(133, 43, 255, 0.3);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36);
+  border-color: rgba(133, 43, 255, 0.28);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
 }
 
 .vox-m-welcome-glow {
   position: absolute;
-  width: 170px;
-  height: 170px;
+  width: 130px;
+  height: 130px;
   border-radius: 50%;
-  top: -65px;
-  right: -50px;
-  background: radial-gradient(circle, rgba(32, 217, 255, 0.25), rgba(133, 43, 255, 0));
+  top: -50px;
+  right: -40px;
+  background: radial-gradient(circle, rgba(32, 217, 255, 0.22), rgba(133, 43, 255, 0));
   pointer-events: none;
 }
 
 .vox-m-eyebrow {
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: #315BFF;
 }
@@ -1906,9 +1916,9 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-welcome-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 15.5px;
   font-weight: 800;
-  line-height: 1.22;
+  line-height: 1.24;
   letter-spacing: -0.02em;
   color: #14151A;
 }
@@ -1919,8 +1929,8 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-welcome-desc {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 11.5px;
+  line-height: 1.42;
   color: #555A67;
 }
 
@@ -1931,25 +1941,25 @@ body.vox-is-mobile .page-scroll,
 .vox-m-welcome-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .vox-m-cta-primary {
   flex: 1;
-  height: 44px;
+  height: 34px;
   border-radius: 999px;
   border: none;
   background: #14151A;
   color: #FFFFFF;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 18px;
-  box-shadow: 0 8px 20px rgba(20, 21, 26, 0.18);
+  gap: 5px;
+  padding: 0 13px;
+  box-shadow: 0 5px 14px rgba(20, 21, 26, 0.16);
   transition: transform var(--instant) ease;
 }
 
@@ -1959,25 +1969,25 @@ body.vox-is-mobile .page-scroll,
 
 :root[data-theme='dark'] .vox-m-cta-primary {
   background: linear-gradient(135deg, #852BFF, #315BFF);
-  box-shadow: 0 8px 22px rgba(133, 43, 255, 0.35);
+  box-shadow: 0 6px 16px rgba(133, 43, 255, 0.32);
 }
 
 .vox-m-cta-primary.vox-m-cta-sm {
   flex: 0 0 auto;
-  height: 36px;
-  font-size: 12.5px;
-  padding: 0 14px;
+  height: 30px;
+  font-size: 11.5px;
+  padding: 0 11px;
 }
 
 .vox-m-cta-secondary {
-  height: 44px;
+  height: 34px;
   border-radius: 999px;
   border: 1px solid rgba(15, 23, 42, 0.12);
   background: #FFFFFF;
   color: #14151A;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 700;
-  padding: 0 18px;
+  padding: 0 13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1994,17 +2004,17 @@ body.vox-is-mobile .page-scroll,
   color: #FFFFFF;
 }
 
-/* Barre de création rapide en flux normal (sans chevauchement !) */
+/* Barre de création rapide compacte en flux normal */
 .vox-m-quick-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   background: #FFFFFF;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 20px;
-  padding: 9px 10px 9px 11px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  border-radius: 14px;
+  padding: 6px 8px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.03);
 }
 
 :root[data-theme='dark'] .vox-m-quick-bar {
@@ -2018,7 +2028,7 @@ body.vox-is-mobile .page-scroll,
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   border: none;
   background: none;
   padding: 0;
@@ -2027,7 +2037,7 @@ body.vox-is-mobile .page-scroll,
 }
 
 .vox-m-quick-placeholder {
-  font-size: 13.5px;
+  font-size: 12px;
   color: #7D8494;
   white-space: nowrap;
   overflow: hidden;
@@ -2037,13 +2047,13 @@ body.vox-is-mobile .page-scroll,
 .vox-m-quick-icons {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 
 .vox-m-quick-icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 29px;
+  height: 29px;
   border-radius: 50%;
   border: none;
   background: #F4F6FA;
@@ -2064,16 +2074,16 @@ body.vox-is-mobile .page-scroll,
 .vox-m-posts-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .vox-m-empty-card {
   background: #FFFFFF;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 24px;
-  padding: 28px 20px;
+  border-radius: 16px;
+  padding: 18px 14px;
   text-align: center;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
 }
 
 :root[data-theme='dark'] .vox-m-empty-card {
@@ -2086,11 +2096,11 @@ body.vox-is-mobile .page-scroll,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   background: #FFFFFF;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 18px;
-  padding: 14px;
+  border-radius: 14px;
+  padding: 10px 12px;
 }
 
 :root[data-theme='dark'] .vox-m-draft-card {
@@ -2100,29 +2110,29 @@ body.vox-is-mobile .page-scroll,
 
 .vox-m-draft-title {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 12.5px;
 }
 
 .vox-m-draft-sub {
-  font-size: 12.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* ---- CARTES DE PUBLICATION SUR MOBILE ---- */
+/* ---- CARTES DE PUBLICATION SUR MOBILE (compactes) ---- */
 body.vox-is-mobile .vox-post-card,
 .vox-mobile-shell .vox-post-card {
-  border-radius: 24px !important;
-  padding: 14px !important;
+  border-radius: 16px !important;
+  padding: 11px 12px !important;
 }
 
 :root[data-theme='light'] body.vox-is-mobile .vox-post-card,
 :root[data-theme='light'] .vox-mobile-shell .vox-post-card {
   background: #FFFFFF !important;
   border: 1px solid rgba(15, 23, 42, 0.065) !important;
-  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.045) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04) !important;
 }
 
 /* ---- DOCK FLOTTANT EN BAS (façon Recz / Together / Loop / Socialize) ---- */

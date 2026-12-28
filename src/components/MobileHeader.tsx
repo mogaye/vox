@@ -89,7 +89,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               aria-label="Accueil VOX"
             >
               <span className="vox-m-logo-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
                   <path
                     d="M4 12c2.2 0 2.2-6 4.4-6s2.2 12 4.4 12 2.2-9 4.4-9 2.2 3 2.8 3"
                     stroke="currentColor"
@@ -120,7 +120,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               aria-label={uiTheme === 'light' ? 'Activer le mode sombre' : 'Activer le mode clair'}
               title={uiTheme === 'light' ? 'Mode sombre' : 'Mode clair'}
             >
-              {uiTheme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+              {uiTheme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
             </button>
 
             <button
@@ -130,7 +130,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               aria-label="Notifications"
               title="Notifications"
             >
-              <Bell size={18} />
+              <Bell size={15} />
               {unreadNotifications > 0 && (
                 <span className="vox-m-dot-badge" aria-label={`${unreadNotifications} non lues`} />
               )}
@@ -143,7 +143,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                 onClick={() => onNavigate('vox_profile')}
                 aria-label="Mon profil"
               >
-                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={36} />
+                <VoxAvatar name={currentUser.displayName} avatarPath={currentUser.avatarPath} size={30} />
               </button>
             ) : (
               <button
@@ -153,7 +153,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                 aria-label="Connexion"
                 title="Connexion"
               >
-                <LogIn size={17} />
+                <LogIn size={15} />
               </button>
             )}
           </div>
@@ -167,7 +167,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           }}
         >
           <div className="vox-m-search-field">
-            <Search size={17} className="vox-m-search-icon" aria-hidden="true" />
+            <Search size={15} className="vox-m-search-icon" aria-hidden="true" />
             <input
               type="search"
               className="vox-m-search-input"
@@ -182,7 +182,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
                 onClick={() => onSearchChange('')}
                 aria-label="Effacer la recherche"
               >
-                <X size={15} />
+                <X size={13} />
               </button>
             )}
           </div>
@@ -193,7 +193,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             aria-label="Filtres et exploration"
             title="Explorer & filtres"
           >
-            <SlidersHorizontal size={18} />
+            <SlidersHorizontal size={15} />
           </button>
         </form>
       </header>
